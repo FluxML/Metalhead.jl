@@ -6,6 +6,12 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
 
 ## [0.10.1]
 
+### Fixed
+
+- ViT without `dynamic_img_size` and the MLP-Mixer family check the size of their input, as
+  timm's `strict_img_size`, and throw an `ArgumentError` with the expected and the given size
+  instead of a `DimensionMismatch`, or a wrong result for a transposed image (#404).
+
 ## [0.10.0] - 2026-11-08
 
 Breaking: Flux 0.16.14, NNlib 0.9.57 and MLUtils 0.4.9 are now the minimum versions, and the
