@@ -215,7 +215,8 @@ function vit(; img_size = 224, patch_size = 16, in_chans = 3,
     patch_embed = PatchEmbed(
         init_layer(
             Conv, (pw, ph), in_chans => embed_dim; stride = (pw, ph), bias = !pre_norm);
-        flatten = !dynamic_img_size)
+        flatten = !dynamic_img_size, img_size = dynamic_img_size ? nothing : (iw, ih),
+        suggest_dynamic = true)
     embed_len = no_embed_class ? num_patches : num_patches + num_prefix_tokens
     drop_path_rates = depth == 1 ? [0.0] : range(0, drop_path_rate; length = depth)
     blocks = Chain([vit_block(embed_dim, num_heads; mlp_ratio, qkv_bias, proj_bias,
