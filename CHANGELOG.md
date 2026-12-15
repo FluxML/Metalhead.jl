@@ -6,6 +6,12 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
 
 ## [0.10.1]
 
+### Fixed
+
+- `create_model` lists the supported types for an invalid `eltype` and warns when
+  `revision` is ignored for a local directory
+  ([#403](https://github.com/FluxML/Metalhead.jl/issues/403)).
+
 ## [0.10.0] - 2026-11-08
 
 Breaking: Flux 0.16.14, NNlib 0.9.57 and MLUtils 0.4.9 are now the minimum versions, and the

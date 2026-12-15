@@ -109,7 +109,10 @@ and `pretrained = true` loads the weights of its default validated checkpoint, w
 architecture is the one `timm.create_model(name, pretrained=True)` loads.
 `pretrained = false` builds the architecture of a repository or directory with random
 weights, downloading only its `config.json`. `revision` selects a branch, tag or commit of
-the repository; validated checkpoints default to the commit they were validated at.
+the repository. Validated checkpoints default to the commit they were validated at.
+For a local directory, passing `revision` emits a warning and the local files are used.
+Supported values for `eltype` are `Float16`, `Flux.BFloat16`, `Float32` and `Float64`.
+
 The remaining keyword arguments are the original library's model arguments, e.g. timm's
 `num_classes`, or the fields of a transformers model's `config.json`, e.g. `num_hidden_layers`;
 for a model with sub-configs (`text_config`, `vision_config`, ...) they are NamedTuples that are
@@ -131,7 +134,15 @@ The model is returned in test mode; call `Flux.trainmode!` before training.
 function create_model(name::AbstractString; pretrained::Union{Nothing, Bool} = nothing,
         revision::Union{Nothing, AbstractString} = nothing, subfolder::AbstractString = "",
         eltype::Type{<:AbstractFloat} = Float32, kwargs...)
-    bare = !isdir(name) && !occursin('/', name)
+    if !haskey(ELTYPE_CONVERTERS, eltype)
+        throw(ArgumentError("unsupported eltype $eltype. " *
+                            "Use Float16, Flux.BFloat16, Float32 or Float64."))
+    end
+    local_dir = isdir(name)
+    if local_dir && revision !== nothing
+        @warn "`revision` is ignored when loading a model from a local directory"
+    end
+    bare = !local_dir && !occursin('/', name)
     pretrained = something(pretrained, !bare)
     if !pretrained && bare
         isempty(subfolder) || error("`subfolder` needs a Hub repository or a directory")
