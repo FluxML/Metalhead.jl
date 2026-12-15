@@ -145,7 +145,11 @@ toy(; width = 2) = Dense(width => width)
         @test ArchSpec(ToyFormat(), "fallback", toy).family == "other"
         @test_throws "already registered" register!(ArchSpec(TIMM, "toy", toy))
         @test size(create_model("toy").weight) == (3, 3)
+        @test_throws ArgumentError create_model("toy"; eltype = BigFloat)
         mktempdir() do dir
+            # Reject unsupported precision before looking for the config or weights.
+            @test_throws "Float16, Flux.BFloat16, Float32 or Float64" create_model(dir;
+                eltype = BigFloat)
             write(joinpath(dir, "config.json"), """{"kind": "toy"}""")
             config = Metalhead.JSON.parsefile(joinpath(dir, "config.json"))
             @test identify(config)[2] == "toy"
@@ -156,6 +160,9 @@ toy(; width = 2) = Dense(width => width)
             # Third-party builders keep the original build-and-convert contract.
             Metalhead.SafeTensors.serialize(joinpath(dir, "model.safetensors"),
                 Dict("weight" => ones(Float32, 3, 3), "bias" => zeros(Float32, 3)))
+            local_model = @test_logs (:warn, r"revision.*local directory") create_model(dir;
+                revision = "v1")
+            @test local_model.weight == ones(Float32, 3, 3)
             for T in (Float16, Flux.BFloat16, Float32, Float64)
                 model = create_model(dir; eltype = T)
                 @test eltype(model.weight) == T
