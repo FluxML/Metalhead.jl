@@ -31,6 +31,7 @@ uv run dump_reference.py black-forest-labs/FLUX.2-klein-4B       # a pipeline, e
 uv run dump.py specs/st_qwen3_lasttoken.json     # a sentence-transformers model, saved by it
 uv run dump_reference.py Qwen/Qwen3-Embedding-0.6B   # with a modules.json: its `encode`
 julia --project=.. check_reference.jl ../test/references/timm--resnet18.a1_in1k.safetensors
+julia --project=.. licenses.jl                   # docs/licenses.toml, after adding references
 julia --project=.. -e 'using Pkg; Pkg.test(test_args = ["models/resnet"])'   # one family's tests
 julia publish.jl                                 # upload the new test data, bind test/Artifacts.toml
 ```

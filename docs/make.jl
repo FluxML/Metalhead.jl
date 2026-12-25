@@ -26,13 +26,15 @@ function hub_url(repo, sha)
     return join(["https://huggingface.co/$org/$name/tree/$sha"; subfolder], '/')
 end
 
-# The license on the model card of each validated checkpoint, written by porting/licenses.jl
+# The license on the model card of each validated checkpoint, at its validated revision,
+# written by porting/licenses.jl
 const LICENSES = TOML.parsefile(joinpath(@__DIR__, "licenses.toml"))
 
-function checkpoint_license(repo)
-    haskey(LICENSES, repo) ||
-        error("$repo has no license in docs/licenses.toml: run porting/licenses.jl")
-    return LICENSES[repo]
+function checkpoint_license(repo, sha)
+    e = get(LICENSES, repo, nothing)
+    (e !== nothing && e["revision"] == sha) ||
+        error("$repo@$sha has no license in docs/licenses.toml: run porting/licenses.jl")
+    return e["license"]
 end
 
 function write_model_list(path)
@@ -146,8 +148,10 @@ function write_model_list(path)
             for that architecture.
 
             The License column gives the license on the model card of each checkpoint, at
-            its validated revision. Weights can have a license other than Metalhead's, and
-            some don't allow commercial use: check it before shipping a product.
+            its validated revision, or the license of the original weights where the card
+            states another (listed in `porting/licenses.jl`). Weights can have a license
+            other than Metalhead's, and some don't allow commercial use: check it before
+            shipping a product.
 
             ```@contents
             Pages = ["models.md"]
@@ -172,7 +176,7 @@ function write_model_list(path)
                     refs = join(("[`$repo`]($(hub_url(repo, sha)))"
                                  for (repo, sha) in s.references), ", ")
                     # one license for the row when all its checkpoints share it, else one each
-                    licenses = [checkpoint_license(repo) for (repo, _) in s.references]
+                    licenses = [checkpoint_license(repo, sha) for (repo, sha) in s.references]
                     license = allequal(licenses) ? join(unique(licenses)) : join(licenses, ", ")
                     isempty(refs) && (refs = license = "—")
                     println(io, "| `$(s.name)` | $refs | $license |")

@@ -1,105 +1,416 @@
-# The license on the model card of each validated checkpoint, at its validated revision.
+# The license on the model card of each validated checkpoint, at its validated revision,
+# or the license of the weights where the card states another (`source`).
 # Written by porting/licenses.jl.
-"Alibaba-NLP/gte-modernbert-base" = "apache-2.0"
-"Alibaba-NLP/gte-reranker-modernbert-base" = "apache-2.0"
-"BAAI/bge-reranker-base" = "mit"
-"BAAI/bge-reranker-v2-m3" = "apache-2.0"
-"BAAI/bge-small-en-v1.5" = "mit"
-"HuggingFaceTB/SmolLM2-135M" = "apache-2.0"
-"Qwen/Qwen2.5-0.5B" = "apache-2.0"
-"Qwen/Qwen3-0.6B" = "apache-2.0"
-"Qwen/Qwen3-30B-A3B" = "apache-2.0"
-"Qwen/Qwen3-Embedding-0.6B" = "apache-2.0"
-"Qwen/Qwen3.5-0.8B" = "apache-2.0"
-"Qwen/Qwen3.6-35B-A3B" = "apache-2.0"
-"Qwen/Qwen3.8-27B" = "apache-2.0"
-"Tongyi-MAI/Z-Image-Turbo" = "apache-2.0"
-"Tongyi-MAI/Z-Image-Turbo/transformer" = "apache-2.0"
-"Tongyi-MAI/Z-Image-Turbo/vae" = "apache-2.0"
-"answerdotai/ModernBERT-base" = "apache-2.0"
-"black-forest-labs/FLUX.2-klein-4B" = "apache-2.0"
-"black-forest-labs/FLUX.2-klein-4B/transformer" = "apache-2.0"
-"black-forest-labs/FLUX.2-klein-4B/vae" = "apache-2.0"
-"cross-encoder/ms-marco-MiniLM-L6-v2" = "apache-2.0"
-"google/siglip-base-patch16-224" = "apache-2.0"
-"google/siglip2-base-patch16-224" = "apache-2.0"
-"google/siglip2-base-patch16-naflex" = "apache-2.0"
-"ibm-granite/granite-3.1-1b-a400m-base" = "apache-2.0"
-"ibm-granite/granite-3.3-2b-base" = "apache-2.0"
-"ibm-granite/granite-4.0-350m-base" = "apache-2.0"
-"ibm-research/moe-7b-1b-active-shared-experts" = "apache-2.0"
-"intfloat/multilingual-e5-base" = "mit"
-"jetjodh/sam3" = "other"
-"laion/CLIP-ViT-B-32-laion2B-s34B-b79K" = "mit"
-"openai/clip-vit-base-patch32" = "not stated"
-"openai/clip-vit-large-patch14" = "not stated"
-"sentence-transformers/all-MiniLM-L6-v2" = "apache-2.0"
-"stable-diffusion-v1-5/stable-diffusion-v1-5/text_encoder" = "creativeml-openrail-m"
-"timm/convmixer_768_32.in1k" = "mit"
-"timm/convnext_atto.d2_in1k" = "apache-2.0"
-"timm/convnext_tiny.fb_in1k" = "apache-2.0"
-"timm/convnext_tiny.in12k_ft_in1k" = "apache-2.0"
-"timm/densenet121.ra_in1k" = "apache-2.0"
-"timm/densenet121.tv_in1k" = "apache-2.0"
-"timm/densenetblur121d.ra_in1k" = "apache-2.0"
-"timm/ecaresnet26t.ra2_in1k" = "apache-2.0"
-"timm/efficientnet_b0.ra_in1k" = "apache-2.0"
-"timm/fbnetc_100.rmsp_in1k" = "apache-2.0"
-"timm/fbnetv3_b.ra2_in1k" = "apache-2.0"
-"timm/gmlp_s16_224.ra3_in1k" = "apache-2.0"
-"timm/inception_resnet_v2.tf_in1k" = "apache-2.0"
-"timm/inception_v3.tv_in1k" = "apache-2.0"
-"timm/inception_v4.tf_in1k" = "apache-2.0"
-"timm/lcnet_050.ra2_in1k" = "apache-2.0"
-"timm/mixer_b16_224.goog_in21k_ft_in1k" = "apache-2.0"
-"timm/mixnet_s.ft_in1k" = "apache-2.0"
-"timm/mnasnet_100.rmsp_in1k" = "apache-2.0"
-"timm/mobilenet_edgetpu_v2_m.ra4_e3600_r224_in1k" = "apache-2.0"
-"timm/mobilenetv1_100.ra4_e3600_r224_in1k" = "apache-2.0"
-"timm/mobilenetv2_100.ra_in1k" = "apache-2.0"
-"timm/mobilenetv3_large_100.ra_in1k" = "apache-2.0"
-"timm/mobilenetv3_rw.rmsp_in1k" = "apache-2.0"
-"timm/mobilenetv3_small_100.lamb_in1k" = "apache-2.0"
-"timm/mobilenetv4_conv_blur_medium.e500_r224_in1k" = "apache-2.0"
-"timm/mobilenetv4_conv_medium.e500_r224_in1k" = "apache-2.0"
-"timm/mobilenetv4_conv_medium.e500_r256_in1k" = "apache-2.0"
-"timm/mobilenetv4_conv_small.e2400_r224_in1k" = "apache-2.0"
-"timm/mobilenetv4_conv_small_050.e3000_r224_in1k" = "apache-2.0"
-"timm/mobilenetv4_hybrid_large.e600_r384_in1k" = "apache-2.0"
-"timm/mobilenetv4_hybrid_large.ix_e600_r384_in1k" = "apache-2.0"
-"timm/mobilenetv4_hybrid_medium.e200_r256_in12k_ft_in1k" = "apache-2.0"
-"timm/mobilenetv4_hybrid_medium.e500_r224_in1k" = "apache-2.0"
-"timm/res2net50_26w_4s.in1k" = "unknown"
-"timm/resmlp_12_224.fb_in1k" = "apache-2.0"
-"timm/resnet18.a1_in1k" = "apache-2.0"
-"timm/resnet26t.ra2_in1k" = "apache-2.0"
-"timm/resnet50.a1_in1k" = "apache-2.0"
-"timm/resnet50.tv2_in1k" = "bsd-3-clause"
-"timm/resnet50d.ra2_in1k" = "apache-2.0"
-"timm/resnext50_32x4d.a1h_in1k" = "apache-2.0"
-"timm/seresnext26d_32x4d.bt_in1k" = "apache-2.0"
-"timm/test_efficientnet.r160_in1k" = "apache-2.0"
-"timm/tf_efficientnet_b0.ns_jft_in1k" = "apache-2.0"
-"timm/tf_efficientnet_cc_b0_4e.in1k" = "apache-2.0"
-"timm/tf_efficientnetv2_b0.in1k" = "apache-2.0"
-"timm/tf_mixnet_s.in1k" = "apache-2.0"
-"timm/tf_mobilenetv3_large_100.in1k" = "apache-2.0"
-"timm/tf_mobilenetv3_small_minimal_100.in1k" = "apache-2.0"
-"timm/vgg11.tv_in1k" = "bsd-3-clause"
-"timm/vgg11_bn.tv_in1k" = "bsd-3-clause"
-"timm/vit_base_patch16_224.augreg2_in21k_ft_in1k" = "apache-2.0"
-"timm/vit_base_patch16_clip_224.laion2b" = "apache-2.0"
-"timm/vit_base_patch16_clip_224.laion2b_ft_in12k_in1k" = "apache-2.0"
-"timm/vit_base_patch16_siglip_224.v2_webli" = "apache-2.0"
-"timm/vit_base_patch32_clip_quickgelu_224.laion400m_e32" = "apache-2.0"
-"timm/vit_base_patch32_clip_quickgelu_224.metaclip_400m" = "apache-2.0"
-"timm/vit_small_patch14_dinov2.lvd142m" = "apache-2.0"
-"timm/vit_small_patch14_reg4_dinov2.lvd142m" = "apache-2.0"
-"timm/vit_tiny_patch16_224.augreg_in21k_ft_in1k" = "apache-2.0"
-"timm/wide_resnet50_2.racm_in1k" = "apache-2.0"
-"timm/wide_resnet50_2.tv2_in1k" = "bsd-3-clause"
-"timm/xception41.tf_in1k" = "apache-2.0"
-"timm/xception41p.ra3_in1k" = "apache-2.0"
-"unsloth/Llama-3.2-1B" = "llama3.2"
-"unsloth/gemma-3-270m" = "gemma"
-"unsloth/sam3.1" = "sam-license"
+["Alibaba-NLP/gte-modernbert-base"]
+license = "apache-2.0"
+revision = "e7f32e3c00f91d699e8c43b53106206bcc72bb22"
+
+["Alibaba-NLP/gte-reranker-modernbert-base"]
+license = "apache-2.0"
+revision = "f7481e6055501a30fb19d090657df9ec1f79ab2c"
+
+["BAAI/bge-reranker-base"]
+license = "mit"
+revision = "2cfc18c9415c912f9d8155881c133215df768a70"
+
+["BAAI/bge-reranker-v2-m3"]
+license = "apache-2.0"
+revision = "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
+
+["BAAI/bge-small-en-v1.5"]
+license = "mit"
+revision = "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a"
+
+["HuggingFaceTB/SmolLM2-135M"]
+license = "apache-2.0"
+revision = "93efa2f097d58c2a74874c7e644dbc9b0cee75a2"
+
+["Qwen/Qwen2.5-0.5B"]
+license = "apache-2.0"
+revision = "060db6499f32faf8b98477b0a26969ef7d8b9987"
+
+["Qwen/Qwen3-0.6B"]
+license = "apache-2.0"
+revision = "c1899de289a04d12100db370d81485cdf75e47ca"
+
+["Qwen/Qwen3-30B-A3B"]
+license = "apache-2.0"
+revision = "ad44e777bcd18fa416d9da3bd8f70d33ebb85d39"
+
+["Qwen/Qwen3-Embedding-0.6B"]
+license = "apache-2.0"
+revision = "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3"
+
+["Qwen/Qwen3.5-0.8B"]
+license = "apache-2.0"
+revision = "2fc06364715b967f1860aea9cf38778875588b17"
+
+["Qwen/Qwen3.6-35B-A3B"]
+license = "apache-2.0"
+revision = "995ad96eacd98c81ed38be0c5b274b04031597b0"
+
+["Qwen/Qwen3.8-27B"]
+license = "apache-2.0"
+revision = "1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0"
+
+["Tongyi-MAI/Z-Image-Turbo"]
+license = "apache-2.0"
+revision = "f332072aa78be7aecdf3ee76d5c247082da564a6"
+
+["Tongyi-MAI/Z-Image-Turbo/transformer"]
+license = "apache-2.0"
+revision = "f332072aa78be7aecdf3ee76d5c247082da564a6"
+
+["Tongyi-MAI/Z-Image-Turbo/vae"]
+license = "apache-2.0"
+revision = "f332072aa78be7aecdf3ee76d5c247082da564a6"
+
+["answerdotai/ModernBERT-base"]
+license = "apache-2.0"
+revision = "8949b909ec900327062f0ebf497f51aef5e6f0c8"
+
+["black-forest-labs/FLUX.2-klein-4B"]
+license = "apache-2.0"
+revision = "e7b7dc27f91deacad38e78976d1f2b499d76a294"
+
+["black-forest-labs/FLUX.2-klein-4B/transformer"]
+license = "apache-2.0"
+revision = "e7b7dc27f91deacad38e78976d1f2b499d76a294"
+
+["black-forest-labs/FLUX.2-klein-4B/vae"]
+license = "apache-2.0"
+revision = "e7b7dc27f91deacad38e78976d1f2b499d76a294"
+
+["cross-encoder/ms-marco-MiniLM-L6-v2"]
+license = "apache-2.0"
+revision = "233902d25c440f23af6f7d6e94d2946bac0bee0a"
+
+["google/siglip-base-patch16-224"]
+license = "apache-2.0"
+revision = "7fd15f0689c79d79e38b1c2e2e2370a7bf2761ed"
+
+["google/siglip2-base-patch16-224"]
+license = "apache-2.0"
+revision = "75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2"
+
+["google/siglip2-base-patch16-naflex"]
+license = "apache-2.0"
+revision = "b53b807d3a2d5e2b3911292f2d69e5341cdc064c"
+
+["ibm-granite/granite-3.1-1b-a400m-base"]
+license = "apache-2.0"
+revision = "408b6e90baab8cf24f4aa9f8e19703ffa0a53b29"
+
+["ibm-granite/granite-3.3-2b-base"]
+license = "apache-2.0"
+revision = "c15dc681f4b2aeb4e576cdaae5434edfc17ed14d"
+
+["ibm-granite/granite-4.0-350m-base"]
+license = "apache-2.0"
+revision = "a50b46cef21c8a86b15f0496cb794487a78a910b"
+
+["ibm-research/moe-7b-1b-active-shared-experts"]
+license = "apache-2.0"
+revision = "6194d7218c3e792b939b535f5640f9c32be9b442"
+
+["intfloat/multilingual-e5-base"]
+license = "mit"
+revision = "d128750597153bb5987e10b1c3493a34e5a4502a"
+
+["jetjodh/sam3"]
+license = "other"
+revision = "1aa50ce07302cb375f85d8084b68a0fb378b8d85"
+
+["laion/CLIP-ViT-B-32-laion2B-s34B-b79K"]
+license = "mit"
+revision = "1a25a446712ba5ee05982a381eed697ef9b435cf"
+
+["openai/clip-vit-base-patch32"]
+license = "not stated"
+revision = "c237dc49a33fc61debc9276459120b7eac67e7ef"
+
+["openai/clip-vit-large-patch14"]
+license = "not stated"
+revision = "32bd64288804d66eefd0ccbe215aa642df71cc41"
+
+["sentence-transformers/all-MiniLM-L6-v2"]
+license = "apache-2.0"
+revision = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+
+["stable-diffusion-v1-5/stable-diffusion-v1-5/text_encoder"]
+license = "creativeml-openrail-m"
+revision = "451f4fe16113bff5a5d2269ed5ad43b0592e9a14"
+
+["timm/convmixer_768_32.in1k"]
+license = "mit"
+revision = "09fa91bbf9d93bf517098727fdd0ff580e69e035"
+
+["timm/convnext_atto.d2_in1k"]
+license = "apache-2.0"
+revision = "435c0a8d02d5b872e90c8cde36887465982cb399"
+
+["timm/convnext_tiny.fb_in1k"]
+license = "apache-2.0"
+revision = "b43a6303c9fcf176d2d707478a128c2c91e93528"
+
+["timm/convnext_tiny.in12k_ft_in1k"]
+license = "apache-2.0"
+revision = "aa096f03029c7f0ec052013f64c819b34f8ad790"
+
+["timm/densenet121.ra_in1k"]
+license = "apache-2.0"
+revision = "92007b6200e0b4a4fe68cb4e3947022a928aaaae"
+
+["timm/densenet121.tv_in1k"]
+license = "apache-2.0"
+revision = "f0d0f2698a02cb133b09d48396db6e1e46fe9f3b"
+
+["timm/densenetblur121d.ra_in1k"]
+license = "apache-2.0"
+revision = "3ba62c856db54283ec4884b6b622d9897eddccb5"
+
+["timm/ecaresnet26t.ra2_in1k"]
+license = "apache-2.0"
+revision = "ab90506b283999a8fe6f795c3150e32c7688d791"
+
+["timm/efficientnet_b0.ra_in1k"]
+license = "apache-2.0"
+revision = "1b5383e5f79cc0f7fc067e372f8f26a5fa73f26a"
+
+["timm/fbnetc_100.rmsp_in1k"]
+license = "apache-2.0"
+revision = "d48d5c1d41488815cf985be3aebeb2641f5ca280"
+
+["timm/fbnetv3_b.ra2_in1k"]
+license = "apache-2.0"
+revision = "41fc9b427ca1b8a2293e1e79b54ccd30b22bc536"
+
+["timm/gmlp_s16_224.ra3_in1k"]
+license = "apache-2.0"
+revision = "ef4294efcbaed5fb374565716d9e08e4ed69a6d8"
+
+["timm/inception_resnet_v2.tf_in1k"]
+license = "apache-2.0"
+revision = "836b07d7d599da247de92f148c7a07fda18afced"
+
+["timm/inception_v3.tv_in1k"]
+license = "apache-2.0"
+revision = "393d84cc85c467d8fbc0dc81a65c04e87a32572c"
+
+["timm/inception_v4.tf_in1k"]
+license = "apache-2.0"
+revision = "ad5d294cda312745a9afa433e45d9ccd956a1548"
+
+["timm/lcnet_050.ra2_in1k"]
+license = "apache-2.0"
+revision = "7d724d70bd001f453d812e733aa9b1931a69f6c2"
+
+["timm/mixer_b16_224.goog_in21k_ft_in1k"]
+license = "apache-2.0"
+revision = "0006300d604941f96f16cb7d229137363e1b2ac6"
+
+["timm/mixnet_s.ft_in1k"]
+license = "apache-2.0"
+revision = "94149f6f14da590e98eeaa4dd9867b97a23bd3f4"
+
+["timm/mnasnet_100.rmsp_in1k"]
+license = "apache-2.0"
+revision = "a30af72360c7a4871b0156cc11d7b767208273d7"
+
+["timm/mobilenet_edgetpu_v2_m.ra4_e3600_r224_in1k"]
+license = "apache-2.0"
+revision = "cc85d63502632dc168d9472cd6af9f733fb01b17"
+
+["timm/mobilenetv1_100.ra4_e3600_r224_in1k"]
+license = "apache-2.0"
+revision = "6e88b523abded44469eafcd52f7832d5e0300b1b"
+
+["timm/mobilenetv2_100.ra_in1k"]
+license = "apache-2.0"
+revision = "5afa12513b048c79b9147a5d210e9bdc50035481"
+
+["timm/mobilenetv3_large_100.ra_in1k"]
+license = "apache-2.0"
+revision = "96f46a1c52932f27492dff66c72378eb99b443a7"
+
+["timm/mobilenetv3_rw.rmsp_in1k"]
+license = "apache-2.0"
+revision = "d29d2e0bdcc626b1bc989aba56d45bab17eb2275"
+
+["timm/mobilenetv3_small_100.lamb_in1k"]
+license = "apache-2.0"
+revision = "1824797e7887cbec1990e4adbd6675960a36c589"
+
+["timm/mobilenetv4_conv_blur_medium.e500_r224_in1k"]
+license = "apache-2.0"
+revision = "cba2cf973d7f50e3c7467ec018605e4c834bf5d7"
+
+["timm/mobilenetv4_conv_medium.e500_r224_in1k"]
+license = "apache-2.0"
+revision = "02a09fbfb82b289e871ba8255f9da58c056fb13b"
+
+["timm/mobilenetv4_conv_medium.e500_r256_in1k"]
+license = "apache-2.0"
+revision = "ad66898c045c1b5223ea3f2c0830b74cf2e75bac"
+
+["timm/mobilenetv4_conv_small.e2400_r224_in1k"]
+license = "apache-2.0"
+revision = "331fb803779522b685cf942e15f914fb6741c1eb"
+
+["timm/mobilenetv4_conv_small_050.e3000_r224_in1k"]
+license = "apache-2.0"
+revision = "0ca27fbda87631d17b5a3d348af8e6b150dd9282"
+
+["timm/mobilenetv4_hybrid_large.e600_r384_in1k"]
+license = "apache-2.0"
+revision = "ae042c0e5f824262508e6f973bb53b55e51cd876"
+
+["timm/mobilenetv4_hybrid_large.ix_e600_r384_in1k"]
+license = "apache-2.0"
+revision = "aef254fe36033a5d470fcb88ffdc4fe9d1e6c982"
+
+["timm/mobilenetv4_hybrid_medium.e200_r256_in12k_ft_in1k"]
+license = "apache-2.0"
+revision = "2a891cc71e181a52a79288441f3ba2d135ed7d6c"
+
+["timm/mobilenetv4_hybrid_medium.e500_r224_in1k"]
+license = "apache-2.0"
+revision = "1c009cc8df7c61fdf96c43b2fa60d8ccc4c5ec8f"
+
+["timm/res2net50_26w_4s.in1k"]
+license = "unknown"
+revision = "a36466d0354c9d337dbc0af329e13cb1cd7137fe"
+
+["timm/resmlp_12_224.fb_in1k"]
+license = "apache-2.0"
+revision = "59a4112ca93db165fd828bef7d47d758ad84295b"
+
+["timm/resnet18.a1_in1k"]
+license = "apache-2.0"
+revision = "491b427b45c94c7fb0e78b5474cc919aff584bbf"
+
+["timm/resnet26t.ra2_in1k"]
+license = "apache-2.0"
+revision = "3dbfc891fe1d40740d8d5586227bd64c3664383c"
+
+["timm/resnet50.a1_in1k"]
+license = "apache-2.0"
+revision = "767268603ca0cb0bfe326fa87277f19c419566ef"
+
+["timm/resnet50.tv2_in1k"]
+license = "bsd-3-clause"
+revision = "10eea9779fc8a753af919714889bd7f60fba412d"
+
+["timm/resnet50d.ra2_in1k"]
+license = "apache-2.0"
+revision = "ea1a9b5ed97c7ca1b1401a81bbf9a19c9044797b"
+
+["timm/resnext50_32x4d.a1h_in1k"]
+license = "apache-2.0"
+revision = "cc736cb0940158d05966023116d90fca4c38dae3"
+
+["timm/seresnext26d_32x4d.bt_in1k"]
+license = "apache-2.0"
+revision = "1214c4b9e7470f613b1ffb1f3c0243ce2736b925"
+
+["timm/test_efficientnet.r160_in1k"]
+license = "apache-2.0"
+revision = "8e9bd84a0b17d27dd068b461fe255b94543d073b"
+
+["timm/tf_efficientnet_b0.ns_jft_in1k"]
+license = "apache-2.0"
+revision = "625afb926af7ee851c12bdfef4520d7b2ba679d5"
+
+["timm/tf_efficientnet_cc_b0_4e.in1k"]
+license = "apache-2.0"
+revision = "24a51c54adf6261a3e5048d1b68e9baaedb85c5b"
+
+["timm/tf_efficientnetv2_b0.in1k"]
+license = "apache-2.0"
+revision = "30b1df5883752d711e047538d9b01db797782818"
+
+["timm/tf_mixnet_s.in1k"]
+license = "apache-2.0"
+revision = "1ed2d414d345ab199428f7ea1e3851fac9a920ed"
+
+["timm/tf_mobilenetv3_large_100.in1k"]
+license = "apache-2.0"
+revision = "898233b536b631ff81a48f1cb8a42d60568cb6b3"
+
+["timm/tf_mobilenetv3_small_minimal_100.in1k"]
+license = "apache-2.0"
+revision = "0b16b3a73403a011e0961d90c072d9b30bf95a80"
+
+["timm/vgg11.tv_in1k"]
+license = "bsd-3-clause"
+revision = "de67e844ca0254353694aba9167f0aac078cc29c"
+
+["timm/vgg11_bn.tv_in1k"]
+license = "bsd-3-clause"
+revision = "d1b4a6d788dbf60b7dd034952e34dfda1d52404d"
+
+["timm/vit_base_patch16_224.augreg2_in21k_ft_in1k"]
+license = "apache-2.0"
+revision = "063c6c38a5d8510b2e57df480445e94b231dad2c"
+
+["timm/vit_base_patch16_clip_224.laion2b"]
+license = "apache-2.0"
+revision = "fbadfdd1c0e903c58855b70ae04740b22da9d305"
+
+["timm/vit_base_patch16_clip_224.laion2b_ft_in12k_in1k"]
+license = "apache-2.0"
+revision = "06346c6e9051d137049cc36c5a25fc382887d6dc"
+
+["timm/vit_base_patch16_siglip_224.v2_webli"]
+license = "apache-2.0"
+revision = "4c3661e5ac879a276ddc5ddc6d3f0ecc78fd5d82"
+
+["timm/vit_base_patch32_clip_quickgelu_224.laion400m_e32"]
+license = "apache-2.0"
+revision = "13c7a7ab5f2eafeda99e47a14de8b8ad20ea1d83"
+
+["timm/vit_base_patch32_clip_quickgelu_224.metaclip_400m"]
+card_license = "apache-2.0"
+license = "cc-by-nc-4.0"
+revision = "a6964321961725c5a073f3b658b0cd32a8ec1a96"
+source = "https://huggingface.co/facebook/metaclip-b32-400m"
+
+["timm/vit_small_patch14_dinov2.lvd142m"]
+license = "apache-2.0"
+revision = "4610ca143709d58a633b6397a74412c2c3842454"
+
+["timm/vit_small_patch14_reg4_dinov2.lvd142m"]
+license = "apache-2.0"
+revision = "c04b5193082a8d5b0c4856c7937384a48136c5de"
+
+["timm/vit_tiny_patch16_224.augreg_in21k_ft_in1k"]
+license = "apache-2.0"
+revision = "7d3afdd0cf93ad84d986eb2d6bcc5812ebd0b106"
+
+["timm/wide_resnet50_2.racm_in1k"]
+license = "apache-2.0"
+revision = "30f73aceaaa1911830a9795b83ab1908dba18719"
+
+["timm/wide_resnet50_2.tv2_in1k"]
+license = "bsd-3-clause"
+revision = "ffb9dc0ac74364ad268e066aa4aea75089bf383d"
+
+["timm/xception41.tf_in1k"]
+license = "apache-2.0"
+revision = "8a17189361e63c972815ef62f2a30dd5b9f393b1"
+
+["timm/xception41p.ra3_in1k"]
+license = "apache-2.0"
+revision = "39c1434e60cd96017b21dd204b26df2716f24136"
+
+["unsloth/Llama-3.2-1B"]
+license = "llama3.2"
+revision = "9535bd9b1d1dea6acafbdc4813b728796aeb28da"
+
+["unsloth/gemma-3-270m"]
+license = "gemma"
+revision = "edcf1fe394ee1168e7c5538afd104cfb1f7947e6"
+
+["unsloth/sam3.1"]
+license = "sam-license"
+revision = "cd3538905f98152ba184d2791fc5aa5d06e2ae45"
