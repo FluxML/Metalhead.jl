@@ -76,9 +76,26 @@ end
         text = ["5 62 <|image_pad|> 63 7 8", "62 <|image_pad|> 63 9 10 11 12 13 14"])
     @test inputs.attention_mask[end, :] == [0, 1]
     y = model(inputs)
-    y_gpu = GPU(model)(GPU(inputs))
+    model_gpu, inputs_gpu = GPU(model), GPU(inputs)
+    y_gpu = model_gpu(inputs_gpu)
     @test y_gpu isa CUDA.CuArray
     @test Array(y_gpu) ≈ y rtol = GPU_RTOL
+
+    n = size(inputs.input_ids, 1)
+    cache = KVCache(model_gpu, 2, n + 1)
+    prefill, _ = model_gpu(inputs_gpu; cache)
+    @test Array(prefill) ≈ y rtol = GPU_RTOL
+    lengths = cache.lengths .+ 1
+    next = [2 3]
+    logits, _ = model_gpu(GPU(next); cache)
+    @test logits isa CUDA.CuArray && cache.lengths == lengths
+    ids = [inputs.input_ids; ones(Int, 1, 2)]
+    for (b, len) in enumerate(lengths)
+        ids[len, b] = next[1, b]
+    end
+    mask = axes(ids, 1) .<= transpose(lengths)
+    ref = model(ids; inputs.pixel_values, inputs.image_grid_thw, attention_mask = mask)
+    @test Array(dropdims(logits; dims = 2)) ≈ last_tokens(ref, lengths) rtol = GPU_RTOL
 end
 
 # The steps of a cache over sequences of different lengths, and over the same length, give

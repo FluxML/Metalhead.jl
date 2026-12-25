@@ -5,6 +5,7 @@
 const CachedAttention = Union{LlamaAttention, Qwen3Attention, GraniteAttention}
 
 cacheable(::CausalLM) = false
+cacheable(m::CausalLM, inputs::NamedTuple) = cacheable(m) && isempty(inputs)
 function cacheable(m::Union{LlamaForCausalLM, GraniteForCausalLM})
     return all(layer -> layer.self_attn isa CachedAttention, m.model.layers)
 end
@@ -13,7 +14,7 @@ function check_cacheable(m::CausalLM)
     cacheable(m) ||
         error("a key-value cache is not supported yet for a $(nameof(typeof(m))). " *
               "Llama, Qwen2, Qwen3, Qwen3 MoE, Granite models with full attention and " *
-              "Qwen3.5 text decoding support caching")
+              "Qwen3.5 support caching")
     return nothing
 end
 
@@ -29,7 +30,9 @@ on the device of the model's weights. Keys are stored rotated, and `lengths` is 
 the recurrent state and the causal convolution tail of each linear-attention layer.
 
 Llama, Qwen2, Qwen3, Qwen3 MoE and the Granite models with full attention support caching.
-Qwen3.5 supports a cache for text inputs, with rotary positions derived from `lengths`.
+Qwen3.5 supports text and image prompts. Pass the processor output to
+`model(inputs; cache)` during prefill. The cache keeps each sequence's rotary position
+offset after encoding its images, and later calls take only the new token indices.
 
 `model(input_ids; cache)` runs the model on the token indices `input_ids` of size
 `(n, batch_size)`, which follow the tokens in the cache, stores their keys and values and
@@ -80,11 +83,12 @@ struct KVCache{A <: AbstractArray, P, S}
     lengths::Vector{Int}
     position_embeddings::P
     linear_states::S
+    rope_deltas::Union{Nothing, Vector{Int}}
     max_len::Int
 end
 
 function KVCache(keys::Vector, values::Vector, lengths::Vector{Int}, positions)
-    return KVCache(keys, values, lengths, positions, nothing, size(first(keys), 3))
+    return KVCache(keys, values, lengths, positions, nothing, nothing, size(first(keys), 3))
 end
 
 function KVCache(model::CausalLM, batch_size::Integer, max_len::Integer)
@@ -121,6 +125,7 @@ end
 function Base.empty!(c::KVCache)
     fill!(c.lengths, 0)
     c.linear_states === nothing || fill!(c.linear_states, nothing)
+    c.rope_deltas === nothing || fill!(c.rope_deltas, 0)
     return c
 end
 

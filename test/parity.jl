@@ -253,7 +253,7 @@ end
 Compare a vision-language model with the reference outputs of its real checkpoint on a
 prompt about an image ("image/..." keys, written by porting/dump_reference.py): the relative
 errors of the hidden states and of the logits of the last position, and whether greedy
-decoding reproduces transformers' continuation, from the same `pixel_values` and
+decoding and `generate` reproduce transformers' continuation, from the same `pixel_values` and
 `image_grid_thw`. Pass the `model` of [`reference_model`](@ref) to check both references of
 a checkpoint with one model.
 """
@@ -266,11 +266,14 @@ function check_image_reference(file; model = reference_model(file))
     hidden = forward_features(model, ids; images...)
     logits = forward_head(model, hidden[:, end, :])
     expected = vec(ref["image/generated_ids"]) .+ 1
-    generated = greedy_decode(model, ids[:, 1], length(expected) - size(ids, 1); images...)
+    n = length(expected) - size(ids, 1)
+    generated = greedy_decode(model, ids[:, 1], n; images...)
+    generate = [ids[:, 1]; Metalhead.generate(model, ids[:, 1]; images..., do_sample = false,
+        max_new_tokens = n)]
     return (; repo = meta["repo"],
         hidden_states = relerr(hidden, ref["image/hidden_states"]),
         last_logits = relerr(logits, ref["image/last_logits"]),
-        generated = generated == expected)
+        generated = generated == expected, generate = generate == expected)
 end
 
 """
