@@ -213,6 +213,25 @@ compare Metalhead and eager PyTorch directly in BFloat16 on the same weights and
 They report output errors, latency, throughput and peak allocated memory for ResNet-50,
 ViT-B/16, Qwen3 and FLUX.2 [klein]. These measurements run separately from CI.
 
+## Reactant
+
+With `METALHEAD_TEST_REACTANT=true`, the test suite adds Reactant.jl to the test
+environment. For one tiny fixture per [model family](@ref models), it compiles the
+Float32 forward pass with `Reactant.@compile` and compares each output with the same
+model and inputs on the host. The relative error must be at most 1e-5 on the CPU and
+1e-3 on the GPU. Known tracing failures run as broken tests, so an unexpected pass
+flags a case to enable.
+
+Separate CI jobs run these checks on CPU in GitHub Actions and on CUDA in Buildkite.
+To use Reactant's default backend locally, run
+
+```sh
+METALHEAD_TEST_REACTANT=true julia --project -e 'using Pkg; Pkg.test(test_args = ["reactant"])'
+```
+
+Set `METALHEAD_REACTANT_BACKEND=cpu` or `METALHEAD_REACTANT_BACKEND=cuda` to require
+that backend, as CI does.
+
 ## What this guarantees
 
 - An architecture listed by [`list_models`](@ref) computes what its Python library (timm,

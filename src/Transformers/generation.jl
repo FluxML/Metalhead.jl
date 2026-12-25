@@ -32,7 +32,7 @@ token ids of its `config.json` (of its `text_config` too) without one. A
 `generation_config.json` that asks for anything else, such as beam search
 (`num_beams > 1`), `no_repeat_ngram_size` or `suppress_tokens`, is an error.
 """
-struct GenerationConfig
+struct GenerationConfig{N}
     max_length::Union{Nothing, Int}
     max_new_tokens::Union{Nothing, Int}
     min_length::Int
@@ -44,7 +44,7 @@ struct GenerationConfig
     min_p::Union{Nothing, Float64}
     repetition_penalty::Float64
     bos_token_id::Union{Nothing, Int}
-    eos_token_id::Tuple{Vararg{Int}}
+    eos_token_id::NTuple{N, Int}
     pad_token_id::Union{Nothing, Int}
 end
 Functors.@leaf GenerationConfig
@@ -65,9 +65,10 @@ function GenerationConfig(c::GenerationConfig; kwargs...)
     end
     s = merge(NamedTuple{fieldnames(GenerationConfig)}(getfield.(Ref(c),
             fieldnames(GenerationConfig))), values(kwargs))
-    return GenerationConfig(s.max_length, s.max_new_tokens, s.min_length, s.min_new_tokens,
-        s.do_sample, s.temperature, s.top_k, s.top_p, s.min_p, s.repetition_penalty,
-        s.bos_token_id, token_ids(s.eos_token_id), s.pad_token_id)
+    eos = token_ids(s.eos_token_id)
+    return GenerationConfig{length(eos)}(s.max_length, s.max_new_tokens, s.min_length,
+        s.min_new_tokens, s.do_sample, s.temperature, s.top_k, s.top_p, s.min_p,
+        s.repetition_penalty, s.bos_token_id, eos, s.pad_token_id)
 end
 GenerationConfig(; kwargs...) = GenerationConfig(DEFAULT_GENERATION; kwargs...)
 const DEFAULT_GENERATION = GenerationConfig(values(GENERATION_DEFAULTS)...)

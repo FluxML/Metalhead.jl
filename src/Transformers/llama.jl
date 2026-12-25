@@ -71,8 +71,9 @@ function embed(m::DecoderModel, input_ids, attention_mask)
     return x, position_embeddings, kv_lengths_of(attention_mask, input_ids)
 end
 
-function (m::DecoderModel)(input_ids::AbstractMatrix{<:Integer}; attention_mask = nothing,
-        cache = nothing)
+# Let the embedding index the tokens. Under Reactant, traced integers are not Integer.
+function (m::DecoderModel)(input_ids::AbstractMatrix;
+        attention_mask = nothing, cache = nothing)
     cache === nothing || return cached_forward(m, input_ids, attention_mask, cache)
     x, position_embeddings, kv_lengths = embed(m, input_ids, attention_mask)
     for layer in m.layers
@@ -81,8 +82,7 @@ function (m::DecoderModel)(input_ids::AbstractMatrix{<:Integer}; attention_mask 
     return m.norm(x)
 end
 
-function (m::DecoderModel)(input_ids::AbstractVector{<:Integer}; attention_mask = nothing,
-        kwargs...)
+function (m::DecoderModel)(input_ids::AbstractVector; attention_mask = nothing, kwargs...)
     mask = attention_mask === nothing ? nothing : reshape(attention_mask, :, 1)
     return one_output(m(reshape(input_ids, :, 1); attention_mask = mask, kwargs...))
 end
@@ -95,7 +95,7 @@ one_output((x, cache)::Tuple) = (one_output(x), cache)
 # `lm_head` of its `forward_head`.
 abstract type CausalLM end
 
-function forward_features(m::CausalLM, input_ids::AbstractArray{<:Integer};
+function forward_features(m::CausalLM, input_ids::AbstractArray;
         attention_mask = nothing, cache = nothing)
     cache === nothing && return m.model(input_ids; attention_mask)
     check_cacheable(m)
