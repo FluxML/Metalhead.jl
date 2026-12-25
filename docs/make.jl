@@ -1,4 +1,4 @@
-using Documenter, Metalhead
+using Documenter, Metalhead, TOML
 
 # index.md is the README, without its badges, and with links into the version being built
 readme = replace(read(joinpath(@__DIR__, "..", "README.md"), String),
@@ -24,6 +24,15 @@ end
 function hub_url(repo, sha)
     org, name, subfolder... = split(repo, '/')
     return join(["https://huggingface.co/$org/$name/tree/$sha"; subfolder], '/')
+end
+
+# The license on the model card of each validated checkpoint, written by porting/licenses.jl
+const LICENSES = TOML.parsefile(joinpath(@__DIR__, "licenses.toml"))
+
+function checkpoint_license(repo)
+    haskey(LICENSES, repo) ||
+        error("$repo has no license in docs/licenses.toml: run porting/licenses.jl")
+    return LICENSES[repo]
 end
 
 function write_model_list(path)
@@ -136,6 +145,10 @@ function write_model_list(path)
             load with the same strict checks. A dash means no checkpoint has been validated
             for that architecture.
 
+            The License column gives the license on the model card of each checkpoint, at
+            its validated revision. Weights can have a license other than Metalhead's, and
+            some don't allow commercial use: check it before shipping a product.
+
             ```@contents
             Pages = ["models.md"]
             Depth = 3
@@ -154,12 +167,15 @@ function write_model_list(path)
                 sources = join(("[`$(basename(f))`]($blob/$f)" for f in files), ", ")
                 println(io, "`$family`: $count $noun. Source: $sources.\n")
                 haskey(notes, family) && println(io, notes[family], "\n")
-                println(io, "| Architecture | Validated checkpoints |\n|:--|:--|")
+                println(io, "| Architecture | Validated checkpoints | License |\n|:--|:--|:--|")
                 for s in specs
                     refs = join(("[`$repo`]($(hub_url(repo, sha)))"
                                  for (repo, sha) in s.references), ", ")
-                    isempty(refs) && (refs = "—")
-                    println(io, "| `$(s.name)` | $refs |")
+                    # one license for the row when all its checkpoints share it, else one each
+                    licenses = [checkpoint_license(repo) for (repo, _) in s.references]
+                    license = allequal(licenses) ? join(unique(licenses)) : join(licenses, ", ")
+                    isempty(refs) && (refs = license = "—")
+                    println(io, "| `$(s.name)` | $refs | $license |")
                 end
                 println(io)
             end
