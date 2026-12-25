@@ -1,14 +1,14 @@
 using Metalhead, Test
 include("../parity_setup.jl")
 using .ParitySetup
-using Metalhead.Transformers: KVCache, last_tokens
+using Metalhead.Transformers: KVCache, decoder, grown, last_tokens
 
-# The language models whose layers are all full attention
 const CACHE_FIXTURES = ["llama_tiny", "llama_options", "llama_rope", "qwen2_tiny",
     "qwen2_options", "qwen3_tiny", "qwen3_options", "qwen3_padded", "qwen3_moe_tiny",
     "qwen3_moe_options", "granite_tiny", "granite_options", "granitemoe_tiny",
     "granitemoe_options", "granitemoeshared_tiny", "granitemoehybrid_tiny",
-    "granitemoehybrid_options"]
+    "granitemoehybrid_options", "qwen3_5_text_padded", "qwen3_5_moe_text_tiny",
+    "qwen3_5_tiny"]
 
 # The tolerance of the fixtures against PyTorch, for float64 models
 const RTOL = 1e-8
@@ -21,7 +21,7 @@ alone(model, ids) = model(ids)
 
 @testset "$name" for name in CACHE_FIXTURES
     model = fixture_model(fixture(name))
-    vocab = size(model.model.embed_tokens.weight, 2)
+    vocab = size(first(decoder(model)).embed_tokens.weight, 2)
     ids = tokens(vocab, 12, 3)
     full = model(ids)
 
@@ -101,6 +101,42 @@ alone(model, ids) = model(ids)
     end
 end
 
+@testset "Qwen3.5 cache growth and reset" begin
+    model = fixture_model(fixture("qwen3_5_text_padded"))
+    vocab = size(model.model.embed_tokens.weight, 2)
+    lengths = [130, 90, 2]
+    ids = tokens(vocab, maximum(lengths), length(lengths))
+    mask = (1:size(ids, 1)) .<= transpose(lengths)
+    prefill, cache = model(ids; attention_mask = mask, cache = KVCache(model, 3, 130))
+    larger = grown(cache, model, 133)
+    step = tokens(vocab, 3, 3)
+    logits, _ = model(step; cache = larger)
+    @test cache.lengths == lengths
+    @test larger.lengths == lengths .+ 3
+    for (b, len) in enumerate(lengths)
+        ref = model([ids[1:len, b]; step[:, b]])
+        @test relerr(prefill[:, 1:len, b], ref[:, 1:len]) <= RTOL
+        @test relerr(logits[:, :, b], ref[:, (len + 1):end]) <= RTOL
+    end
+
+    empty!(larger)
+    @test larger.lengths == zeros(Int, 3)
+    logits, _ = model(step; cache = larger)
+    @test relerr(logits, model(step)) <= RTOL
+end
+
+@testset "Qwen3.5 with only linear attention" begin
+    model = create_model(fixture("qwen3_5_text_tiny"); pretrained = false,
+        eltype = Float64, num_hidden_layers = 1, layer_types = ["linear_attention"])
+    ids = [3, 4, 5]
+    cache = KVCache(model, 1, 4)
+    model(ids; cache)
+    logits, _ = model([6]; cache)
+    @test relerr(logits, model([ids; 6])[:, 4:4]) <= RTOL
+    @test generate(model, ids; max_new_tokens = 3, eos_token_id = nothing) ==
+          Parity.greedy_decode(model, ids, 3)[4:end]
+end
+
 @testset "inputs and outputs" begin
     model = fixture_model(fixture("llama_tiny"))
     vocab = size(model.model.embed_tokens.weight, 2)
@@ -166,10 +202,19 @@ end
     @test_throws "the cache has 3 layers, the model 2" model.model(ids;
         cache = KVCache(fixture_model(fixture("llama_options")), 2, 8))
 
-    # sliding-window attention and the gated delta rule have no cache yet
-    for name in ["gemma3_tiny", "qwen3_5_text_tiny", "qwen3_5_tiny"]
-        unsupported = fixture_model(fixture(name))
-        @test_throws "not supported yet" KVCache(unsupported, 2, 8)
-        @test_throws "not supported yet" unsupported(ids; cache)
-    end
+    gemma = fixture_model(fixture("gemma3_tiny"))
+    @test_throws "not supported yet" KVCache(gemma, 2, 8)
+    @test_throws "not supported yet" gemma(ids; cache)
+
+    qwen = fixture_model(fixture("qwen3_5_text_tiny"))
+    @test_throws "omit `position_ids`" qwen(ids; position_ids = zeros(Int, 3, 6, 2),
+        cache = KVCache(qwen, 2, 8))
+
+    vlm = fixture_model(fixture("qwen3_5_tiny"))
+    ids = tokens(size(first(decoder(vlm)).embed_tokens.weight, 2), 6, 2)
+    vlm_cache = KVCache(vlm, 2, 8)
+    @test_throws "requires text inputs" vlm(ids; pixel_values = ones(1, 1),
+        cache = vlm_cache)
+    logits, _ = vlm((; input_ids = ids); cache = vlm_cache)
+    @test relerr(logits, vlm(ids)) <= RTOL
 end
