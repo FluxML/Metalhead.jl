@@ -208,6 +208,11 @@ GPU. cuDNN's 3 × 3 mean pooling with padding is wrong on maps of 1 × 1 or 2 ×
 the Inception v3, v4 and Res2Net fixtures are compared with the CPU on larger images there.
 CI runs these tests on a GPU.
 
+The [CUDA inference benchmarks](https://github.com/FluxML/Metalhead.jl/tree/master/benchmark)
+compare Metalhead and eager PyTorch directly in BFloat16 on the same weights and inputs.
+They report output errors, latency, throughput and peak allocated memory for ResNet-50,
+ViT-B/16, Qwen3 and FLUX.2 [klein]. These measurements run separately from CI.
+
 ## What this guarantees
 
 - An architecture listed by [`list_models`](@ref) computes what its Python library (timm,
