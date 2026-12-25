@@ -308,7 +308,8 @@ function build_kv_cache(m::Qwen3_5TextModel, batch_size, max_len)
     states = Vector{Union{Nothing, Tuple{C, R}}}(nothing, length(m.layers) - length(keys))
     positions = isempty(keys) ? nothing :
                 rotary_tables(qwen3_5_text_rotary(m.rotary_emb), weight, max_len)
-    return KVCache(keys, values, zeros(Int, batch_size), positions, states, max_len)
+    return KVCache(keys, values, zeros(Int, batch_size), positions, states,
+        zeros(Int, batch_size), max_len)
 end
 
 function qwen3_5_cache_tables(tables, n, offset)
@@ -323,17 +324,29 @@ function qwen3_5_cache_tables(tables, n, offset)
 end
 
 function cached_forward(m::Qwen3_5TextModel, input_ids, attention_mask, cache::KVCache)
+    start, stop, kv_lengths = cache_step_lengths(cache, input_ids, attention_mask)
+    return cached_qwen3_5_decode(m, m.embed_tokens(input_ids), cache, start, stop, kv_lengths)
+end
+
+function cached_qwen3_5_decode(m::Qwen3_5TextModel, x, cache::KVCache, start, stop,
+        kv_lengths; position_ids = nothing)
     states = cache.linear_states
     nlinear = count(l -> l.linear_attn !== nothing, m.layers)
     states !== nothing && length(states) == nlinear &&
         length(cache.keys) == length(m.layers) - nlinear ||
         throw(ArgumentError("the cache must match the Qwen3.5 decoder layers"))
-    start, stop, kv_lengths = cache_step_lengths(cache, input_ids, attention_mask)
-    x = m.embed_tokens(input_ids)
     offset = allequal(start) ? first(start) : start
-    tables = isempty(cache.keys) ? nothing :
-             qwen3_5_cache_tables(cache.position_embeddings, size(input_ids, 1), offset)
-    # Commit the recurrent states and lengths together after the forward pass succeeds.
+    tables = if isempty(cache.keys)
+        nothing
+    elseif position_ids === nothing
+        # Images compress rotary positions while occupying one cache slot per token.
+        rope_start = start .+ cache.rope_deltas
+        rope_offset = allequal(rope_start) ? first(rope_start) : rope_start
+        qwen3_5_cache_tables(cache.position_embeddings, size(x, 2), rope_offset)
+    else
+        rotary_tables(m.rotary_emb, x, position_ids)
+    end
+    # Commit the recurrent states, rotary deltas and lengths after a successful pass.
     next_states = similar(states)
     linear, attention = 0, 0
     for layer in m.layers
@@ -353,6 +366,12 @@ function cached_forward(m::Qwen3_5TextModel, input_ids, attention_mask, cache::K
         x = x .+ layer.mlp(layer.post_attention_layernorm(x))
     end
     x = m.norm(x)
+    if position_ids !== nothing
+        for (b, len) in enumerate(stop)
+            cache.rope_deltas[b] = iszero(len) ? 0 :
+                                   maximum(view(position_ids, :, 1:len, b)) + 1 - len
+        end
+    end
     copyto!(states, next_states)
     cache.lengths .= stop
     return x, cache
@@ -615,20 +634,27 @@ end
 
 """
     (model::Qwen3_5Model)(input_ids; pixel_values = nothing, image_grid_thw = nothing,
-                          attention_mask = nothing)
+                          attention_mask = nothing, cache = nothing)
 
 The hidden states after the final norm of the vision-language model of Qwen3.5. The token
 indices `input_ids` (seq_len, batch_size), or a vector, hold one run of image tokens for
 each image of `pixel_values` and `image_grid_thw` (see
 [`qwen3_5_for_conditional_generation`](@ref
 Metalhead.Transformers.qwen3_5_for_conditional_generation)).
+With a [`KVCache`](@ref Metalhead.Transformers.KVCache), it returns
+`(hidden_states, cache)`. Supply images at the prefill of an empty cache.
 """
 function (m::Qwen3_5Model)(input_ids::AbstractMatrix{<:Integer}; pixel_values = nothing,
         image_grid_thw = nothing, attention_mask = nothing, cache = nothing)
     if cache !== nothing
-        pixel_values === nothing ||
-            throw(ArgumentError("a Qwen3.5 cache requires text inputs"))
-        return m.language_model(input_ids; attention_mask, cache)
+        pixel_values === nothing && return m.language_model(input_ids; attention_mask, cache)
+        all(iszero, cache.lengths) ||
+            throw(ArgumentError("pass images only at the prefill of an empty Qwen3.5 cache"))
+        start, stop, kv_lengths = cache_step_lengths(cache, input_ids, attention_mask)
+        x, positions = multimodal_inputs(m, input_ids, pixel_values, image_grid_thw,
+            attention_mask)
+        return cached_qwen3_5_decode(m.language_model, x, cache, start, stop, kv_lengths;
+            position_ids = positions)
     end
     x, positions = multimodal_inputs(m, input_ids, pixel_values, image_grid_thw,
         attention_mask)
@@ -705,6 +731,7 @@ end
 Flux.@layer Qwen3_5ForConditionalGeneration
 
 cacheable(::Qwen3_5ForConditionalGeneration) = true
+cacheable(::Qwen3_5ForConditionalGeneration, ::NamedTuple) = true
 
 function forward_features(m::Qwen3_5ForConditionalGeneration,
         input_ids::AbstractArray{<:Integer}; kwargs...)
@@ -714,8 +741,8 @@ end
 decoder(m::Qwen3_5ForConditionalGeneration) = m.model.language_model, "model.language_model"
 
 """
-    (model::Qwen3_5ForConditionalGeneration)(inputs::NamedTuple)
-    (model::Qwen3_5Model)(inputs::NamedTuple)
+    (model::Qwen3_5ForConditionalGeneration)(inputs::NamedTuple; cache = nothing)
+    (model::Qwen3_5Model)(inputs::NamedTuple; cache = nothing)
 
 The model on the output of a [`Qwen3VLProcessor`](@ref
 Metalhead.Transformers.Qwen3VLProcessor): its `input_ids` and `attention_mask`, and
@@ -724,7 +751,8 @@ ignored. The `input_ids` of one text, a vector, give the logits (or hidden state
 `(vocab_size, seq_len)`, so that `logits[:, end]` are those of the next token. A batch is
 padded on the right, as the processor pads it, and each text gets the outputs it gets
 alone, at the positions of its tokens.
-With text inputs, `model(inputs; cache)` returns `(logits, cache)`.
+`model(inputs; cache)` returns the logits (or hidden states) and the updated cache.
+Pass the processor output at prefill, then the new token indices at each step.
 """
 function (m::Qwen3_5ForConditionalGeneration)(inputs::NamedTuple; cache = nothing)
     input_ids, kwargs = token_inputs(m, inputs)

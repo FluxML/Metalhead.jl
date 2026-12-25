@@ -52,20 +52,12 @@ the prompts stands for the next image, in order.
 
 ## Answering
 
-The model takes the inputs as they are, and returns the logits of the next token at each
-position. Greedy decoding appends the most probable token until the end of the answer,
-`<|im_end|>`:
+The model returns the logits for the next token at each position. To generate an answer
+greedily, call [`generate`](@ref) on the processor output.
 
 ```julia
-(; input_ids, pixel_values, image_grid_thw) = inputs
-im_end = only(proc(; text = "<|im_end|>").input_ids)   # the token index of <|im_end|>
-n = length(input_ids)
-for _ in 1:200
-    next = argmax(model(input_ids; pixel_values, image_grid_thw)[:, end])
-    next == im_end && break
-    push!(input_ids, next)
-end
-println(decode(proc, input_ids[(n + 1):end]))
+new = generate(model, inputs; do_sample = false, max_new_tokens = 200)
+println(decode(proc, new))
 ```
 
 ```
@@ -78,9 +70,9 @@ Between the two cats, there is a **white remote control** lying on the pink couc
 So, the answer is: **A white remote control**.
 ```
 
-For image prompts, each step runs the model on the whole sequence. The 97 steps of this
-answer take 6 seconds on an RTX 5090, and a few minutes on a CPU. Text prompts use the
-[key-value cache](@ref kv_cache). Asked to `"Describe this image."`, the model starts with
+`generate` encodes the image once during prefill. The [key-value cache](@ref kv_cache)
+keeps the attention state and rotary position offset so each later step runs on one new
+token. Asked to `"Describe this image."`, the model starts with
 "This image captures a serene and cozy scene of two cats lounging on a bright pink couch,
 surrounded by their favorite remote controls."
 

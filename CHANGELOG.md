@@ -8,8 +8,9 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
 
 ### Added
 
-- Qwen3.5 text generation uses `KVCache`, which stores the attention keys and values and
-  the linear-attention layers' convolution tails and recurrent states.
+- Qwen3.5 generation uses `KVCache` for text and image prompts. It stores attention keys
+  and values, convolution tails and recurrent states, and each sequence's rotary position
+  offset so images are encoded once.
 
 ### Changed
 

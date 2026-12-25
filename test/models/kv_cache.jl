@@ -137,6 +137,53 @@ end
           Parity.greedy_decode(model, ids, 3)[4:end]
 end
 
+@testset "Qwen3.5 image prefill and continuation" begin
+    dir = fixture("qwen3_5_tiny")
+    model = fixture_model(dir)
+    (ids,), inputs = fixture_inputs(Metalhead.Checkpoint(joinpath(dir, "acts.safetensors")))
+    (; pixel_values, image_grid_thw, attention_mask) = inputs
+    # Keep only the second sequence's image for different rotary deltas in one batch.
+    ids[ids[:, 1] .== model.model.image_token_id + 1, 1] .= 1
+    first_patches = sum(prod, eachcol(image_grid_thw[:, 1:2]))
+    images = (; pixel_values = pixel_values[:, (first_patches + 1):end],
+        image_grid_thw = image_grid_thw[:, 3:3])
+    prompt = (; input_ids = ids, attention_mask, images...)
+    lengths = vec(sum(attention_mask; dims = 1))
+    cache = KVCache(model, 2, size(ids, 1))
+    prefill, returned = model(prompt; cache)
+    @test returned === cache && cache.lengths == lengths
+    @test cache.rope_deltas == [0, -3]
+
+    cache = grown(cache, model, size(ids, 1) + 4)
+    @test_throws "pass images only at the prefill" model(prompt; cache)
+    step = tokens(size(model.lm_head.weight, 1), 4, 2)
+    first_step, _ = model(step[1:1, :]; cache)
+    rest, _ = model(step[2:4, :]; cache)
+    @test cache.lengths == lengths .+ 4
+    full = fill(1, size(ids, 1) + 4, 2)
+    for (b, len) in enumerate(lengths)
+        full[1:len, b] .= ids[1:len, b]
+        full[(len + 1):(len + 4), b] .= step[:, b]
+    end
+    mask = axes(full, 1) .<= transpose(lengths .+ 4)
+    ref = model(full; attention_mask = mask, images...)
+    generated = generate(model, prompt; do_sample = false, max_new_tokens = 2,
+        eos_token_id = nothing)
+    for (b, len) in enumerate(lengths)
+        @test relerr(prefill[:, 1:len, b], ref[:, 1:len, b]) <= RTOL
+        @test relerr(first_step[:, :, b], ref[:, (len + 1):(len + 1), b]) <= RTOL
+        @test relerr(rest[:, :, b], ref[:, (len + 2):(len + 4), b]) <= RTOL
+        image_inputs = b == 1 ? (;) : images
+        expected = Parity.greedy_decode(model, ids[1:len, b], 2; image_inputs...)
+        @test generated[:, b] == expected[(len + 1):end]
+    end
+
+    empty!(cache)
+    @test cache.rope_deltas == [0, 0]
+    logits, _ = model(step; cache)
+    @test relerr(logits, model(step)) <= RTOL
+end
+
 @testset "inputs and outputs" begin
     model = fixture_model(fixture("llama_tiny"))
     vocab = size(model.model.embed_tokens.weight, 2)
@@ -213,7 +260,7 @@ end
     vlm = fixture_model(fixture("qwen3_5_tiny"))
     ids = tokens(size(first(decoder(vlm)).embed_tokens.weight, 2), 6, 2)
     vlm_cache = KVCache(vlm, 2, 8)
-    @test_throws "requires text inputs" vlm(ids; pixel_values = ones(1, 1),
+    @test_throws "need their `image_grid_thw`" vlm(ids; pixel_values = ones(1, 1),
         cache = vlm_cache)
     logits, _ = vlm((; input_ids = ids); cache = vlm_cache)
     @test relerr(logits, vlm(ids)) <= RTOL

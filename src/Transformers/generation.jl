@@ -270,9 +270,9 @@ from `rng`. The other keyword arguments are the inputs of the model, such as the
 `pixel_values` of Qwen3.5.
 
 With a [`KVCache`](@ref Metalhead.Transformers.KVCache), the model runs on the prompts and
-then on each new token alone. Gemma 3 and Qwen3.5 image prompts run on the whole sequences
-at each step. The logits processors and the sampler run on the device of the model. On a
-GPU, each step copies only the new tokens to the host.
+then on each new token alone. Qwen3.5 encodes images once, during prefill. Gemma 3 runs on
+the whole sequences at each step. The logits processors and the sampler run on the device
+of the model. On a GPU, each step copies only the new tokens to the host.
 
 # Examples
 
@@ -315,8 +315,8 @@ function generate(m::CausalLM, input_ids::AbstractMatrix{<:Integer}; attention_m
     n = new_tokens(c, size(ids, 1))
     eos = collect(c.eos_token_id) .+ 1
     pad = something(c.pad_token_id, isempty(eos) ? 0 : first(eos) - 1) + 1
-    decode = cacheable(m) && isempty(model_inputs) ?
-             cached_decoding(m, ids, mask, size(ids, 1) + n - 1) :
+    decode = cacheable(m, model_inputs) ?
+             cached_decoding(m, ids, mask, size(ids, 1) + n - 1, model_inputs) :
              full_decoding(m, ids, lengths, pad, model_inputs)
     logits = decode(nothing)
     on_device(a) = copyto!(similar(logits, eltype(a), size(a)), a)
@@ -351,13 +351,14 @@ end
 # after each step `decode(next)`: with a key-value cache of up to `max_len` tokens, whose
 # buffers start at 256 tokens after the prompts and double when full (the `max_length` of
 # some checkpoints is that of their context, 131072 tokens for Llama 3.2),
-function cached_decoding(m, ids, mask, max_len)
+function cached_decoding(m, ids, mask, max_len, model_inputs = (;))
     weight = first(decoder(m)).embed_tokens.weight
     cache = KVCache(m, size(ids, 2), min(max_len, size(ids, 1) + 256))
     function decode(next)
         if next === nothing
             attention_mask = mask === nothing ? nothing : device_indices(weight, mask)
-            x, _ = forward_features(m, device_indices(weight, ids); attention_mask, cache)
+            x, _ = forward_features(m, device_indices(weight, ids); attention_mask, cache,
+                model_inputs...)
             return forward_head(m, last_tokens(x, cache.lengths))
         end
         capacity = cache.max_len
@@ -376,6 +377,7 @@ function grown(cache::KVCache, m, max_len)
         view(a, :, :, axes(b, 3), :) .= b
     end
     cache.linear_states === nothing || copyto!(new.linear_states, cache.linear_states)
+    cache.rope_deltas === nothing || copyto!(new.rope_deltas, cache.rope_deltas)
     new.lengths .= cache.lengths
     return new
 end
