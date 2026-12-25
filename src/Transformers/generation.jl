@@ -270,9 +270,9 @@ from `rng`. The other keyword arguments are the inputs of the model, such as the
 `pixel_values` of Qwen3.5.
 
 With a [`KVCache`](@ref Metalhead.Transformers.KVCache), the model runs on the prompts and
-then on each new token alone. Qwen3.5 encodes images once, during prefill. Gemma 3 runs on
-the whole sequences at each step. The logits processors and the sampler run on the device
-of the model. On a GPU, each step copies only the new tokens to the host.
+then on each new token alone. Qwen3.5 encodes images once, during prefill. The logits
+processors and the sampler run on the device of the model. On a GPU, each step copies only
+the new tokens to the host.
 
 # Examples
 
@@ -373,6 +373,7 @@ end
 # `cache` in buffers of `max_len` tokens
 function grown(cache::KVCache, m, max_len)
     new = KVCache(m, length(cache.lengths), max_len)
+    # A window buffer only grows before its first wrap, so its slot indices stay valid.
     for (a, b) in zip([new.keys; new.values], [cache.keys; cache.values])
         view(a, :, :, axes(b, 3), :) .= b
     end

@@ -8,7 +8,7 @@ const CACHE_FIXTURES = ["llama_tiny", "llama_options", "llama_rope", "qwen2_tiny
     "qwen3_moe_options", "granite_tiny", "granite_options", "granitemoe_tiny",
     "granitemoe_options", "granitemoeshared_tiny", "granitemoehybrid_tiny",
     "granitemoehybrid_options", "qwen3_5_text_padded", "qwen3_5_moe_text_tiny",
-    "qwen3_5_tiny"]
+    "qwen3_5_tiny", "gemma3_tiny", "gemma3_options"]
 
 # The tolerance of the fixtures against PyTorch, for float64 models
 const RTOL = 1e-8
@@ -184,6 +184,67 @@ end
     @test relerr(logits, model(step)) <= RTOL
 end
 
+@testset "Gemma 3 cache growth across the window boundary" begin
+    model = fixture_model(fixture("gemma3_tiny"))
+    full = tokens(size(model.lm_head.weight, 1), 10, 2)
+    ref = [model(full[:, b]) for b in 1:2]
+    lengths = [2, 1]
+    ids = full[1:2, :]
+    mask = axes(ids, 1) .<= transpose(lengths)
+    cache = KVCache(model, 2, 2)
+    model(ids; attention_mask = mask, cache)
+    @test size.(cache.keys, 3) == [2, 2, 2]
+
+    for (n, capacity) in ((1, 7), (4, 7), (1, 10), (2, 10))
+        cache.max_len == capacity || (cache = grown(cache, model, capacity))
+        @test size.(cache.keys, 3) == size.(cache.values, 3) == [3, capacity, 3]
+        rows = [(len + 1):(len + n) for len in lengths]
+        step = hcat((full[rows[b], b] for b in 1:2)...)
+        logits, _ = model(step; cache)
+        for b in 1:2
+            @test relerr(logits[:, :, b], ref[b][:, rows[b]]) <= RTOL
+        end
+        lengths .+= n
+        @test cache.lengths == lengths
+    end
+
+    empty!(cache)
+    logits, _ = model(ids; attention_mask = mask, cache)
+    @test cache.lengths == [2, 1]
+    @test relerr(logits, model(ids; attention_mask = mask)) <= RTOL
+end
+
+@testset "Gemma 3 with only sliding-window layers" begin
+    model = create_model(fixture("gemma3_tiny"); pretrained = true, eltype = Float64,
+        layer_types = fill("sliding_attention", 3), sliding_window = 1)
+    ids = [3, 4, 5, 6, 7]
+    cache = KVCache(model, 1, length(ids))
+    @test cache.max_len == length(ids) && all(==(1), size.(cache.keys, 3))
+    model(ids[1:2]; cache)
+    logits, _ = model(ids[3:4]; cache)
+    ref = model(ids)
+    @test relerr(logits, ref[:, 3:4]) <= RTOL
+    logits, _ = model(ids[5:5]; cache)
+    @test relerr(logits, ref[:, 5:5]) <= RTOL
+end
+
+@testset "Retrying a Gemma 3 chunk" begin
+    T = Metalhead.Transformers
+    model = fixture_model(fixture("gemma3_tiny"))
+    m = model.model
+    failing_decoder = T.LlamaModel(m.embed_tokens, m.layers, _ -> error("failed norm"),
+        m.rotary_emb)
+    failing_model = T.Gemma3ForCausalLM(failing_decoder, model.lm_head,
+        model.final_logit_softcapping, model.generation_config)
+    ids = collect(3:13)
+    cache = KVCache(model, 1, length(ids))
+    model(ids[1:6]; cache)
+    @test_throws "failed norm" failing_model(ids[7:10]; cache)
+    @test cache.lengths == [6]
+    logits, _ = model(ids[7:10]; cache)
+    @test relerr(logits, model(ids)[:, 7:10]) <= RTOL
+end
+
 @testset "inputs and outputs" begin
     model = fixture_model(fixture("llama_tiny"))
     vocab = size(model.model.embed_tokens.weight, 2)
@@ -248,10 +309,6 @@ end
     @test_throws "must be positive" KVCache(model, 2, 0)
     @test_throws "the cache has 3 layers, the model 2" model.model(ids;
         cache = KVCache(fixture_model(fixture("llama_options")), 2, 8))
-
-    gemma = fixture_model(fixture("gemma3_tiny"))
-    @test_throws "not supported yet" KVCache(gemma, 2, 8)
-    @test_throws "not supported yet" gemma(ids; cache)
 
     qwen = fixture_model(fixture("qwen3_5_text_tiny"))
     @test_throws "omit `position_ids`" qwen(ids; position_ids = zeros(Int, 3, 6, 2),

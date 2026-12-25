@@ -168,10 +168,10 @@ logits, _ = model(reshape(next, 1, :); cache)     # one more token for each text
 
 A step can add several tokens, such as the chunks of a long prompt. The cache is for
 inference, not for gradients, and `empty!(cache)` makes it ready for new sequences. Llama,
-Qwen2, Qwen3, Qwen3 MoE, Granite models with full attention and Qwen3.5 support caching.
-Qwen3.5 encodes images once at prefill. For Gemma 3, `generate` runs the model on the whole
-sequence at each step. Beam search and the other decoding strategies of transformers are
-left to your loop (see the [scope](@ref scope)).
+Qwen2, Qwen3, Qwen3 MoE, Granite models with full attention, Gemma 3 and Qwen3.5 support
+caching. Gemma 3 keeps only the last `sliding_window` tokens in the cache of its local
+attention layers. Qwen3.5 encodes images once at prefill. Beam search and the other
+decoding strategies of transformers are left to your loop (see the [scope](@ref scope)).
 
 ## Inputs and outputs
 
