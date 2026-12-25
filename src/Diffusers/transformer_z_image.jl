@@ -159,11 +159,10 @@ end
 function rope_tables(m::ZImageRopeEmbedder, ids, keep, x)
     T = promote_type(Float32, eltype(x))
     n, b = size(keep)
-    angles = T.(rope_angles(m, reshape(ids, 3, :)))
-    mask = reshape(keep, 1, :)
-    on_device(a) = copyto!(similar(x, T, size(a)), a)
+    angles = to_device_of(x, rope_angles(m, reshape(ids, 3, :)), T)
+    mask = to_device_of(x, reshape(keep, 1, :), Bool)
     positions = device_indices(x, (1:n) .+ n .* (0:(b - 1))')
-    return on_device(cos.(angles) .* mask), on_device(sin.(angles) .* mask), positions
+    return cos.(angles) .* mask, sin.(angles) .* mask, positions
 end
 
 # The rotary tables of the image tokens, of the caption tokens and of the sequence of both,

@@ -161,13 +161,7 @@ Flux.@layer Flux2PosEmbed
 # input's device.
 function rotary_tables(m, ids, x)
     return ChainRulesCore.ignore_derivatives() do
-        # A trace has a device type but no concrete device to query.
-        pos = if Flux.get_device_type(x) <: Flux.ReactantDevice ||
-                 Flux.get_device(x) != Flux.get_device(ids)
-            copyto!(similar(x, eltype(ids), size(ids)), ids)
-        else
-            ids
-        end
+        pos = device_positions(x, ids)
         size(pos, 1) == length(m.axes_dim) ||
             error("the position ids have $(size(pos, 1)) coordinates; `axes_dims_rope` has $(length(m.axes_dim))")
         angles = similar(x, Float64, sum(m.axes_dim) ÷ 2, size(pos, 2))

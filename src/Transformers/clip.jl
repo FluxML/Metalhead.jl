@@ -147,9 +147,9 @@ Flux.@layer CLIPTextModel
 # first token `eos_token_id`, or the largest index for configs older than transformers'
 # PR #24773 (`eos_token_id = 2`), as transformers does.
 function eos_positions(input_ids, eos_token_id)
-    ids = Array(input_ids)
-    eos_token_id == 2 && return [argmax(c) for c in eachcol(ids)]
-    return [something(findfirst(==(eos_token_id + 1), c), 1) for c in eachcol(ids)]
+    ids = host_or_traced(input_ids)
+    eos = eos_token_id == 2 ? maximum(ids; dims = 1) : eos_token_id + 1
+    return vec(first_positions(ids .== eos))
 end
 ChainRulesCore.@non_differentiable eos_positions(::Any...)
 
@@ -347,8 +347,9 @@ function (m::CLIPModel)(input_ids, pixel_values; attention_mask = nothing,
     vector_norm(x) = sqrt.(sum(abs2, x; dims = 1))  # transformers' `_get_vector_norm`
     image_embeds = image_embeds ./ vector_norm(image_embeds)
     text_embeds = text_embeds ./ vector_norm(text_embeds)
-    # `sum` of the 0-dimensional `logit_scale`, so that its gradient is an array too
-    logits_per_text = (transpose(image_embeds) * text_embeds) .* exp(sum(m.logit_scale))
+    # Keep the gradient of the zero-dimensional logit scale an array.
+    scale = reshape(m.logit_scale, 1, 1)
+    logits_per_text = (transpose(image_embeds) * text_embeds) .* exp.(scale)
     return (; logits_per_image = permutedims(logits_per_text), logits_per_text,
         text_embeds, image_embeds)
 end

@@ -107,15 +107,40 @@ attention_window(n, sliding_window) =
 function query_lengths(kv_lengths, n, sliding_window = nothing)
     kv_lengths === nothing && return nothing
     windowed = sliding_window !== nothing && sliding_window < n
-    (windowed || any(iszero, kv_lengths)) || return nothing
+    # Keep the query lengths in a trace, where the presence of empty columns is dynamic.
+    !windowed && kv_lengths isa Array && !any(iszero, kv_lengths) && return nothing
     lengths = windowed ? min.(kv_lengths .+ (sliding_window - 1), n) : n
     return ifelse.(iszero.(kv_lengths), 0, lengths)
 end
 ChainRulesCore.@non_differentiable query_lengths(::Any...)
 
-to_device_of(x, a) = copyto!(similar(x, size(a)), a)
-device_indices(x, index) = copyto!(similar(x, Int, size(index)), index)
+# Copy constants and masks in bulk. CUDA needs dense sources for bit arrays, while
+# casting the elements on the host can create a large array of traced scalars.
+to_device_of(x, a, T = eltype(x)) =
+    copyto!(similar(x, T, size(a)), a isa BitArray ? Array(a) : a)
+ChainRulesCore.@non_differentiable to_device_of(::Any...)
+device_indices(x, index) = to_device_of(x, index, Int)
 ChainRulesCore.@non_differentiable device_indices(::Any...)
+
+# A trace has a device type but no concrete device to query.
+function device_positions(x, ids)
+    if Flux.get_device_type(x) <: Flux.ReactantDevice ||
+       Flux.get_device(x) != Flux.get_device(ids)
+        return to_device_of(x, ids, eltype(ids))
+    end
+    return ids
+end
+
+# NNlib can check host indices before transferring them to the GPU. Traced inputs
+# have no host values, so compute their indices with array operations on the device.
+host_or_traced(x) = Flux.get_device_type(x) <: Flux.ReactantDevice ? x : convert(Array, x)
+
+# First true position in each column, defaulting to one for an empty selection.
+function first_positions(mask)
+    n = size(mask, 1)
+    positions = minimum(ifelse.(mask, 1:n, n + 1); dims = 1)
+    return ifelse.(positions .> n, 1, positions)
+end
 
 # The number of tokens of each sequence of a batch padded on the right, from a tokenizer's
 # `attention_mask` of size `(seq_len, batch_size)`: the `kv_lengths` of
@@ -124,7 +149,11 @@ function kv_lengths_of(attention_mask, input_ids)
     attention_mask === nothing && return nothing
     size(attention_mask) == size(input_ids) ||
         error("`attention_mask` has size $(size(attention_mask)), the token indices $(size(input_ids))")
-    mask = Array(attention_mask) .!= 0
+    mask = attention_mask .!= 0
+    # A compiled call has TracedRNumber{Bool} elements and cannot branch on their
+    # values. Validate every concrete mask, including eager Reactant arrays.
+    eltype(mask) === Bool || return vec(sum(mask; dims = 1))
+    mask = Array(mask)
     lengths = vec(sum(mask; dims = 1))
     all(I -> mask[I] == (I[1] <= lengths[I[2]]), CartesianIndices(mask)) ||
         error("`attention_mask` must pad on the right: ones, then zeros, in each column")

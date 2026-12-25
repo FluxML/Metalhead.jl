@@ -219,8 +219,12 @@ With `METALHEAD_TEST_REACTANT=true`, the test suite adds Reactant.jl to the test
 environment. For one tiny fixture per [model family](@ref models), it compiles the
 Float32 forward pass with `Reactant.@compile` and compares each output with the same
 model and inputs on the host. The relative error must be at most 1e-5 on the CPU and
-1e-3 on the GPU. Known tracing failures run as broken tests, so an unexpected pass
-flags a case to enable.
+1e-3 on the GPU. The text encoder checks include a single sequence and a batch with
+an all-padding column. The SAM 3 fixture includes box prompts.
+
+Use right-padded attention masks. Eager calls check the padding order. A compiled
+forward checks the shape and computes lengths on the device, so validate the order
+before passing a mask to the compiled function.
 
 Separate CI jobs run these checks on CPU in GitHub Actions and on CUDA in Buildkite.
 To use Reactant's default backend locally, run

@@ -18,11 +18,9 @@ end
 # [floor(i*n_in/n_out), ceil((i+1)*n_in/n_out)), as a matrix per dimension, with the eltype
 # and on the device of `x`.
 function adaptive_pool_matrix(x, n_in, n_out)
-    T = eltype(x)
     window(i) = (((i - 1) * n_in) ÷ n_out + 1):cld(i * n_in, n_out)
-    P = [j in window(i) ? inv(T(length(window(i)))) : zero(T)
-         for i in 1:n_out, j in 1:n_in]
-    return copyto!(similar(x, T, size(P)), P)
+    P = [j in window(i) ? 1 / length(window(i)) : 0.0 for i in 1:n_out, j in 1:n_in]
+    return copyto!(similar(x, size(P)), P)
 end
 ChainRulesCore.@non_differentiable adaptive_pool_matrix(::Any, ::Any, ::Any)
 

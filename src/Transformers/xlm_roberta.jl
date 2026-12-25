@@ -30,6 +30,7 @@ Flux.@layer XLMRobertaEmbeddings
 
 # An error for positions past the `max_positions` that the model embeds
 function check_xlm_roberta_positions(positions, max_positions, padding_idx)
+    size(positions, 1) + padding_idx + 1 <= max_positions && return nothing
     maximum(positions; init = 0) <= max_positions ||
         error("the sequences have too many tokens: XLM-RoBERTa numbers the positions from `pad_token_id + 1 = $(padding_idx + 1)`, so `max_position_embeddings = $max_positions` holds up to $(max_positions - padding_idx - 1) tokens")
     return nothing
@@ -112,8 +113,7 @@ function forward_head(m::XLMRobertaForSequenceClassification, x; pre_logits::Boo
     return m.classifier(x; pre_logits)
 end
 
-function (m::XLMRobertaForSequenceClassification)(input_ids::AbstractMatrix{<:Integer};
-        kwargs...)
+function (m::XLMRobertaForSequenceClassification)(input_ids::AbstractMatrix; kwargs...)
     return forward_head(m, forward_features(m, input_ids; kwargs...))
 end
 

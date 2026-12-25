@@ -20,11 +20,15 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
   attention. NNlib 0.9.62 is now the minimum version.
 - MoE routing, CLIP text pooling, SAM 3 prompt concatenation, Qwen3.5 image insertion and
   sentence-transformers token pooling let NNlib check host indices before GPU transfer.
+- Reactant traces rotary tables for Z-Image, SAM 3 and Qwen3.5 vision in bulk, avoiding
+  compilation work per table entry.
 
 ### Fixed
 
 - Reactant can trace the forward pass of Llama, Qwen3, Gemma 3, Granite and SigLIP on
   unpadded inputs, and of the FLUX.2 transformer (#313).
+- Reactant can trace right-padded batches in CLIP and sentence-transformers, the BERT,
+  ModernBERT and XLM-RoBERTa text encoders, and SAM 3 with box prompts (#425, #426, #427).
 
 ## [0.10.0] - 2026-11-08
 
