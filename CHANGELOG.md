@@ -25,6 +25,8 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
 
 - Reactant can trace the forward pass of Llama, Qwen3, Gemma 3, Granite and SigLIP on
   unpadded inputs, and of the FLUX.2 transformer (#313).
+- Reactant can trace right-padded batches in CLIP and sentence-transformers, the BERT,
+  ModernBERT and XLM-RoBERTa text encoders, and SAM 3 with box prompts (#425, #426, #427).
 
 ## [0.10.0] - 2026-11-08
 

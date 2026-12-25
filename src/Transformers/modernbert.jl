@@ -164,7 +164,7 @@ function forward_head(m::ModernBertForMaskedLM, x; pre_logits::Bool = false)
     return pre_logits ? h : m.decoder(h)
 end
 
-function (m::ModernBertForMaskedLM)(input_ids::AbstractMatrix{<:Integer}; kwargs...)
+function (m::ModernBertForMaskedLM)(input_ids::AbstractMatrix; kwargs...)
     return forward_head(m, forward_features(m, input_ids; kwargs...))
 end
 
@@ -209,7 +209,7 @@ end
 # The `attention_mask` (seq_len, batch) as (1, seq_len, batch), of the type and on the device
 # of `x`
 function mask_like(x, attention_mask)
-    mask = to_device_of(x, eltype(x).(Array(attention_mask)))
+    mask = to_device_of(x, host_or_traced(attention_mask))
     return reshape(mask, 1, size(x, 2), :)
 end
 ChainRulesCore.@non_differentiable mask_like(::Any...)
@@ -221,7 +221,7 @@ function forward_head(m::ModernBertForSequenceClassification, x; attention_mask 
     return pre_logits ? h : m.classifier(h)
 end
 
-function (m::ModernBertForSequenceClassification)(input_ids::AbstractMatrix{<:Integer};
+function (m::ModernBertForSequenceClassification)(input_ids::AbstractMatrix;
         attention_mask = nothing)
     x = forward_features(m, input_ids; attention_mask)
     return forward_head(m, x; attention_mask)

@@ -52,7 +52,8 @@ encoder_model(m::TextEncoder) = m
 
 # The hidden states (hidden_size, seq_len, batch) after the last layer (and the final norm
 # of ModernBERT), of the token indices `input_ids` (seq_len, batch).
-function hidden_states(m::TextEncoder, input_ids::AbstractMatrix{<:Integer}; kwargs...)
+# The embedding checks the indices since traced integers do not subtype Integer.
+function hidden_states(m::TextEncoder, input_ids::AbstractMatrix; kwargs...)
     x, args = embed(m, input_ids; kwargs...)
     for layer in encoder_layers(m)
         x = layer(x, args...)
@@ -62,13 +63,12 @@ end
 
 final_norm(m::TextEncoder, x) = x
 
-function (m::TextEncoder)(input_ids::AbstractMatrix{<:Integer}; kwargs...)
+function (m::TextEncoder)(input_ids::AbstractMatrix; kwargs...)
     return hidden_states(m, input_ids; kwargs...)
 end
 
 # A single sequence is a batch of one without its dimension
-function (m::Union{TextEncoder, TextEncoderHead})(input_ids::AbstractVector{<:Integer};
-        kwargs...)
+function (m::Union{TextEncoder, TextEncoderHead})(input_ids::AbstractVector; kwargs...)
     return unbatch(m(reshape(input_ids, :, 1); sequence_kwargs(kwargs)...))
 end
 unbatch(x::AbstractArray) = dropdims(x; dims = ndims(x))
@@ -80,11 +80,11 @@ function sequence_kwargs(kwargs)
 end
 
 function forward_features(m::Union{TextEncoder, TextEncoderHead},
-        input_ids::AbstractMatrix{<:Integer}; kwargs...)
+        input_ids::AbstractMatrix; kwargs...)
     return hidden_states(encoder_model(m), input_ids; kwargs...)
 end
 function forward_features(m::Union{TextEncoder, TextEncoderHead},
-        input_ids::AbstractVector{<:Integer}; kwargs...)
+        input_ids::AbstractVector; kwargs...)
     return unbatch(forward_features(m, reshape(input_ids, :, 1); sequence_kwargs(kwargs)...))
 end
 
@@ -116,7 +116,7 @@ end
 # `last_hidden_state`. `indices`, `norm`, `stop_early` and `intermediates_only` are those of
 # the vision models, and the keyword arguments those of the model.
 function forward_intermediates(m::Union{TextEncoder, TextEncoderHead},
-        input_ids::AbstractMatrix{<:Integer}; indices = nothing, norm::Bool = false,
+        input_ids::AbstractMatrix; indices = nothing, norm::Bool = false,
         stop_early::Bool = false, intermediates_only::Bool = false, kwargs...)
     model = encoder_model(m)
     layers = encoder_layers(model)
@@ -130,7 +130,7 @@ function forward_intermediates(m::Union{TextEncoder, TextEncoderHead},
 end
 
 function forward_intermediates(m::Union{TextEncoder, TextEncoderHead},
-        input_ids::AbstractVector{<:Integer}; intermediates_only::Bool = false, kwargs...)
+        input_ids::AbstractVector; intermediates_only::Bool = false, kwargs...)
     batched = forward_intermediates(m, reshape(input_ids, :, 1); intermediates_only,
         sequence_kwargs(kwargs)...)
     intermediates_only && return map(unbatch, batched)
@@ -356,8 +356,7 @@ function forward_head(m::BertForSequenceClassification, x; pre_logits::Bool = fa
     return pre_logits ? pooled : m.classifier(pooled)
 end
 
-function (m::BertForSequenceClassification)(input_ids::AbstractMatrix{<:Integer};
-        kwargs...)
+function (m::BertForSequenceClassification)(input_ids::AbstractMatrix; kwargs...)
     return forward_head(m, forward_features(m, input_ids; kwargs...))
 end
 
