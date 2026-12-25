@@ -229,7 +229,8 @@ inference and check that calls with the same padded shapes reuse the compiled fu
 
 Use right-padded attention masks. Eager calls check the padding order. A compiled
 forward checks the shape and computes lengths on the device, so validate the order
-before passing a mask to the compiled function.
+before passing a mask to the compiled function. [Compiling with Reactant](@ref reactant)
+shows how to compile a model.
 
 Separate CI jobs run these checks on CPU in GitHub Actions and on CUDA in Buildkite.
 To use Reactant's default backend locally, run
