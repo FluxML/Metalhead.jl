@@ -395,7 +395,7 @@ function concat_padded_sequences(seq1, mask1, seq2, mask2)
                  p <= n1 ? (j - 1) * n1 + p : zero_index
                  for p in 1:(n1 + n2), j in 1:b]
         mask = [p <= len1[j] + len2[j] for p in 1:(n1 + n2), j in 1:b]
-        device_indices(seq1, index), mask
+        return index, mask
     end
     padding = ChainRulesCore.ignore_derivatives(() -> fill!(similar(seq1, d, 1), 0))
     tokens = hcat(reshape(seq1, d, :), reshape(seq2, d, :), padding)

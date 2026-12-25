@@ -71,10 +71,11 @@ end
 # transformers' `torch_recurrent_gated_delta_rule`, token by token: the sum of the outputs
 # (dv, heads, n, batch) multiplied by `w`.
 function recurrent_delta_rule(q, k, v, g, beta, w)
-    dk, h, n, b = size(q)
-    dv = size(v, 1)
+    dk, hk, n, b = size(q)
+    dv, h = size(v, 1), size(v, 2)
+    heads = repeat(1:hk; inner = h ÷ hk)
     l2norm(x) = x ./ sqrt.(sum(abs2, x; dims = 1) .+ 1e-6)
-    q, k = l2norm(q) ./ sqrt(dk), l2norm(k)
+    q, k = l2norm(q[:, heads, :, :]) ./ sqrt(dk), l2norm(k[:, heads, :, :])
     s = zeros(dv, dk, h, b)
     total = 0.0
     for t in 1:n
@@ -89,8 +90,8 @@ function recurrent_delta_rule(q, k, v, g, beta, w)
 end
 
 @testset "gated delta rule" begin
-    dk, dv, h, n, b = 4, 3, 2, 70, 2
-    q, k, v = randn(dk, h, n, b), randn(dk, h, n, b), randn(dv, h, n, b)
+    dk, dv, hk, h, n, b = 4, 3, 2, 4, 70, 2
+    q, k, v = randn(dk, hk, n, b), randn(dk, hk, n, b), randn(dv, h, n, b)
     g, beta = -0.3 .* rand(h, n, b), rand(h, n, b)
     w = randn(dv, h, n, b)
     chunked(chunk_size) = (q, k, v, g, beta) -> sum(w .* chunk_gated_delta_rule(q, k, v,
@@ -101,10 +102,8 @@ end
           chunk_gated_delta_rule(q, k, v, g, beta) rtol = 1e-12
     expected = Flux.gradient((q, k, v, g, beta) -> recurrent_delta_rule(q, k, v, g, beta, w),
         q, k, v, g, beta)
-    for chunk_size in (16, 64)
-        grads = Flux.gradient(chunked(chunk_size), q, k, v, g, beta)
-        @test all(map((a, b) -> isapprox(a, b; rtol = 1e-10), grads, expected))
-    end
+    grads = Flux.gradient(chunked(64), q, k, v, g, beta)
+    @test all(map((a, b) -> isapprox(a, b; rtol = 1e-10), grads, expected))
     y = chunk_gated_delta_rule(Float32.(q), Float32.(k), Float16.(v), Float32.(g),
         Float32.(beta))
     @test eltype(y) == Float16

@@ -79,7 +79,7 @@ ChainRulesCore.@non_differentiable device_array(::Any...)
 function take_tokens(x, index)
     d, n, _ = size(x)
     columns = [(j - 1) * n + i for (j, i) in enumerate(index)]
-    return NNlib.gather(reshape(x, d, :), device_array(x, Int, columns))
+    return NNlib.gather(reshape(x, d, :), columns)
 end
 
 pool(::Val{:cls}, x, w) = take_tokens(x, w.first)

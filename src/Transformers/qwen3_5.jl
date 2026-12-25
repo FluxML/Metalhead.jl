@@ -156,11 +156,15 @@ function (m::Qwen3_5GatedDeltaNet)(x, kv_lengths = nothing)
     x = mask_padding(x, kv_lengths)
     _, n, b = size(x)
     key_dim = m.head_k_dim * m.num_k_heads
-    mixed = permutedims(m.conv1d(permutedims(m.in_proj_qkv(x), (2, 1, 3))), (2, 1, 3))
-    qkv = m.activation.(mixed)
-    r = m.num_v_heads ÷ m.num_k_heads
-    q = repeat_heads(reshape(qkv[1:key_dim, :, :], m.head_k_dim, :, n, b), r)
-    k = repeat_heads(reshape(qkv[(key_dim + 1):(2key_dim), :, :], m.head_k_dim, :, n, b), r)
+    projected = m.in_proj_qkv(x)
+    # Flux.Conv stores the filter flipped. Widen its weights to accumulate in Float32
+    # under f16 or bf16, as cuDNN does.
+    w = view(m.conv1d.weight, size(m.conv1d.weight, 1):-1:1, 1, :)
+    Acc = promote_type(eltype(w), Float32)
+    mixed, _ = NNlib.causal_conv1d(projected, eltype(w) === Acc ? w : Acc.(w))
+    qkv = m.activation.(eltype(projected).(mixed))
+    q = reshape(qkv[1:key_dim, :, :], m.head_k_dim, :, n, b)
+    k = reshape(qkv[(key_dim + 1):(2key_dim), :, :], m.head_k_dim, :, n, b)
     v = reshape(qkv[(2key_dim + 1):end, :, :], m.head_v_dim, :, n, b)
     z = reshape(m.in_proj_z(x), m.head_v_dim, :, n, b)
     beta = sigmoid.(m.in_proj_b(x))
@@ -183,169 +187,26 @@ function mask_padding(x, kv_lengths)
     return x .* mask
 end
 
-# torch's `x.repeat_interleave(r, dim=2)` for the heads of `x` (head_dim, heads, n, batch).
-function repeat_heads(x, r)
-    r == 1 && return x
-    d, h, n, b = size(x)
-    return reshape(repeat(reshape(x, d, 1, h, n, b), 1, r, 1, 1, 1), d, r * h, n, b)
-end
-
 """
     chunk_gated_delta_rule(q, k, v, g, beta; chunk_size = 64)
 
 transformers' `torch_chunk_gated_delta_rule` with `use_qk_l2norm_in_kernel = true`, for the
-queries and keys `q` and `k` (head_k_dim, heads, seq_len, batch), the values `v`
-(head_v_dim, heads, seq_len, batch), the log decays `g` and the rates `beta`
-(heads, seq_len, batch). For each head, with `q` and `k` normalised and `q` scaled by
-`head_k_dim^-0.5`, the state `S` (head_v_dim, head_k_dim) starts at zero and at each token
-becomes `S = exp(g) * S` then `S += beta * (v - S * k) * kᵀ`, and the output is `S * q`.
+queries and keys `q` and `k` (head_k_dim, key_heads, seq_len, batch), the values `v`
+(head_v_dim, value_heads, seq_len, batch), and the log decays `g` and write rates `beta`
+(value_heads, seq_len, batch). Each group of `value_heads ÷ key_heads` consecutive value
+heads shares a query and key head.
 
-As in transformers, the sequence is padded to chunks of `chunk_size` tokens, computed in
-parallel but for the state carried from one chunk to the next, in at least `Float32`. Each
-chunk solves a unit triangular system, here by inverting its matrix by blocks, which runs
-on a GPU and is differentiable. The output has the element type of `v`.
+After L2-normalising `q` and `k` in at least `Float32`, `NNlib.gated_delta_rule` computes
+the recurrence in chunks of up to `chunk_size` tokens and returns outputs in the element
+type of `v`.
 """
 function chunk_gated_delta_rule(q, k, v, g, beta; chunk_size = 64)
-    Tout = eltype(v)
-    T = promote_type(Tout, Float32)
-    dk, h, n, b = size(q)
-    dv = size(v, 1)
-    C = chunk_size
-    pad = mod(-n, C)
-    nc = (n + pad) ÷ C
-    chunked(x) = to_chunks(x, C, pad)
-    q = chunked(l2norm(T.(q)) .* T(dk^-0.5))
-    k = chunked(l2norm(T.(k)))
-    v = chunked(T.(v))
-    g = chunked(reshape(T.(g), 1, h, n, b))
-    beta = chunked(reshape(T.(beta), 1, h, n, b))
-    # all of size (features, chunk_size, heads * batch, chunks)
-    k_beta = k .* beta
-    cum = cumsum(g; dims = 2)
-    # [j, i] = exp(cum[i] - cum[j]) for the keys j ≤ i, else 0
-    decay = exp.(cum .- reshape(cum, C, 1, :, nc) .+ causal_log_mask(q, C))
-    flat(x) = reshape(x, size(x, 1), size(x, 2), :)
-    attn = batched_mul(batched_transpose(flat(k)), flat(q)) .* flat(decay)
-    system = batched_mul(batched_transpose(flat(k)), flat(k_beta)) .* flat(decay)
-    solve = unit_triangular_inverse(system)
-    new_values = batched_mul(flat(v .* beta), solve)
-    k_cumdecay = batched_mul(flat(k_beta .* exp.(cum)), solve)
-    last_cum = cum[:, C:C, :, :]
-    states = chunk_states(reshape(new_values, dv, C, :, nc),
-        reshape(k_cumdecay, dk, C, :, nc), k .* exp.(last_cum .- cum), exp.(last_cum))
-    s = reshape(states, dv, dk, :)
-    v_new = new_values .- batched_mul(s, k_cumdecay)
-    y = batched_mul(s, flat(q .* exp.(cum))) .+ batched_mul(v_new, attn)
-    y = reshape(permutedims(reshape(y, dv, C, h, b, nc), (1, 3, 2, 5, 4)), dv, h, :, b)
-    y = pad == 0 ? y : y[:, :, 1:n, :]
-    return Tout == T ? y : Tout.(y)
+    T = promote_type(eltype(q), eltype(k), eltype(v), Float32)
+    return first(NNlib.gated_delta_rule(l2norm(T.(q)), l2norm(T.(k)), v, g, beta; chunk_size))
 end
 
 # transformers' `l2norm` over the features
 l2norm(x; eps = 1e-6) = x .* inv.(sqrt.(sum(abs2, x; dims = 1) .+ eltype(x)(eps)))
-
-# `x` (features, heads, seq_len, batch) padded with `pad` zero tokens and cut in chunks of
-# `C` tokens: (features, C, heads * batch, chunks).
-function to_chunks(x, C, pad)
-    d, h, _, b = size(x)
-    x = pad == 0 ? x : NNlib.pad_zeros(x, (0, pad); dims = 3)
-    x = permutedims(reshape(x, d, h, C, :, b), (1, 3, 2, 5, 4))
-    return reshape(x, d, C, h * b, :)
-end
-
-# 0 where the key j comes at or before the query i, -Inf after it: (C, C), on the device
-# of `x`.
-function causal_log_mask(x, C)
-    return ChainRulesCore.ignore_derivatives() do
-        T = eltype(x)
-        mask = similar(x, C, C)
-        mask .= ifelse.((1:C) .<= (1:C)', zero(T), T(-Inf))
-        return mask
-    end
-end
-
-# The inverse of `I + U` for the strictly upper triangular part `U` of each matrix of `a`
-# (C, C, n), C a power of 2. It inverts diagonal blocks of doubling size: a block
-# [A B; 0 D] whose diagonal blocks are inverted has the inverse
-# [A⁻¹ -A⁻¹BD⁻¹; 0 D⁻¹], so that with `x` the block diagonal matrix of the inverses and
-# `B` the off-diagonal blocks of `U`, the next `x` is `x - x B x`. Its intermediate results
-# are blocks of the inverse, unlike those of the series `I - U + U² - ...`, which can be
-# much larger and lose precision to cancellation.
-function unit_triangular_inverse(a)
-    C = size(a, 1)
-    ispow2(C) || error("the chunk size must be a power of 2, got $C")
-    x = identity_matrix(a, C) .- a .* block_mask(a, C, 1)
-    s = 2
-    while s < C
-        x = x .- batched_mul(batched_mul(x, a .* block_mask(a, C, s)), x)
-        s *= 2
-    end
-    return x
-end
-
-function identity_matrix(x, C)
-    return ChainRulesCore.ignore_derivatives() do
-        mask = similar(x, C, C)
-        mask .= (1:C) .== (1:C)'
-        return mask
-    end
-end
-
-# 1 at the rows of the first half and the columns of the second half of each diagonal block
-# of size 2s, else 0.
-function block_mask(x, C, s)
-    return ChainRulesCore.ignore_derivatives() do
-        i, j = 0:(C - 1), (0:(C - 1))'
-        mask = similar(x, C, C)
-        mask .= (i .÷ 2s .== j .÷ 2s) .& iseven.(i .÷ s) .& isodd.(j .÷ s)
-        return mask
-    end
-end
-
-# The recurrent states (head_v_dim, head_k_dim, n, chunks) of the gated delta rule at the
-# start of each chunk, from the values to write `u` (head_v_dim, chunk_size, n, chunks), the
-# keys that read the state `w` and that write it `kd` (head_k_dim, chunk_size, n, chunks),
-# and the decays `decay` (1, 1, n, chunks) of the chunks. The state starts at zero, and
-# after a chunk is `decay .* S + (u - S w) kdᵀ`, as in the loop over chunks of
-# transformers. Its gradient runs the loop backwards.
-function chunk_states(u, w, kd, decay)
-    dv, dk, n, nc = size(u, 1), size(w, 1), size(u, 3), size(u, 4)
-    states = similar(u, dv, dk, n, nc)
-    s = fill!(similar(u, dv, dk, n), 0)
-    for c in 1:nc
-        copyto!(view(states, :, :, :, c), s)
-        c == nc && break
-        v_new = u[:, :, :, c] .- batched_mul(s, w[:, :, :, c])
-        s = s .* decay[:, :, :, c] .+ batched_mul(v_new, batched_transpose(kd[:, :, :, c]))
-    end
-    return states
-end
-
-function ChainRulesCore.rrule(::typeof(chunk_states), u, w, kd, decay)
-    states = chunk_states(u, w, kd, decay)
-    function chunk_states_pullback(Δ)
-        Δ = ChainRulesCore.unthunk(Δ)
-        Δ isa ChainRulesCore.AbstractZero &&
-            return (ChainRulesCore.NoTangent(), ntuple(_ -> Δ, 4)...)
-        nc = size(u, 4)
-        du, dw, dkd, ddecay = zero(u), zero(w), zero(kd), zero(decay)
-        # the gradient of the state at the start of chunk c + 1
-        g = Δ[:, :, :, nc]
-        for c in (nc - 1):-1:1
-            s, wc = states[:, :, :, c], w[:, :, :, c]
-            v_new = u[:, :, :, c] .- batched_mul(s, wc)
-            dv_new = batched_mul(g, kd[:, :, :, c])
-            copyto!(view(du, :, :, :, c), dv_new)
-            copyto!(view(dw, :, :, :, c), .-batched_mul(batched_transpose(s), dv_new))
-            copyto!(view(dkd, :, :, :, c), batched_mul(batched_transpose(g), v_new))
-            copyto!(view(ddecay, :, :, :, c), sum(g .* s; dims = (1, 2)))
-            g = Δ[:, :, :, c] .+ g .* decay[:, :, :, c] .-
-                batched_mul(dv_new, batched_transpose(wc))
-        end
-        return ChainRulesCore.NoTangent(), du, dw, dkd, ddecay
-    end
-    return states, chunk_states_pullback
-end
 
 # A decoder layer has either a linear attention `linear_attn` or a full attention
 # `self_attn`, the other being `nothing`.
@@ -745,7 +606,7 @@ function merge_image_features(x, input_ids, features, image_index)
             error("the token indices hold $(count(is_image)) image tokens, the images give $(size(features, 2))")
         index = collect(1:(n * b))
         index[is_image] .= n * b .+ (1:size(features, 2))
-        device_indices(x, index)
+        return index
     end
     vectors = hcat(reshape(x, d, :), convert_like(x, features))
     return reshape(NNlib.gather(vectors, index), d, n, b)
