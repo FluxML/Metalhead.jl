@@ -62,6 +62,42 @@ end
 @test sort(fixture_family.(FIXTURES)) ==
       sort!(collect(keys(list_models(; byfamily = true))))
 
+function rotary_constants(x)
+    T, D = Metalhead.Transformers, Metalhead.Diffusers
+    n = length(x)
+    pos = collect(0:(n - 1))
+    ids = reshape(repeat(pos; inner = 3), 3, n, 1)
+    z = D.ZImageRopeEmbedder(256.0, (4, 2, 2), (64, 64, 64))
+    return T.vit_rotary_tables(T.Sam3ViTRotaryEmbedding(8, 10_000.0), (n, 1), 1.0, x),
+    T.axial_rotary_tables(T.Qwen3_5VisionRotaryEmbedding(8, 10_000.0), pos, pos, x),
+    D.rope_tables(z, ids, trues(n, 1), x)
+end
+
+@testset "rotary table tracing" begin
+    # An Array of traced scalars emits operations per entry before optimization.
+    # Compare growth across shapes, independent of timings and exact op counts.
+    function trace_size(n)
+        x = DEVICE(zeros(Float32, n))
+        hlo = Reactant.@code_hlo optimize = false rotary_constants(x)
+        return count("stablehlo.", string(hlo))
+    end
+    @test 0 < trace_size(32) < 2 * trace_size(4)
+end
+
+function qwen_inputs(x, lengths, ids)
+    T = Metalhead.Transformers
+    m = T.Qwen3_5TextRotaryEmbedding(16, 10_000.0, (2, 1, 2))
+    c, s = T.rotary_tables(m, x, ids)
+    return (; masked = T.mask_padding(x, lengths), c, s)
+end
+
+@testset "Qwen3.5 positions and padding" begin
+    args = (ones(Float32, 16, 4, 2), [4, 2], reshape(collect(0:23), 3, 4, 2))
+    x, lengths, ids = DEVICE(args)
+    f = Reactant.@compile qwen_inputs(x, lengths, ids)
+    @test output_error(f(x, lengths, ids), qwen_inputs(args...)) <= RTOL
+end
+
 @testset "$name" for name in FIXTURES
     dir = fixture(name)
     model = fixture_model(dir; eltype = Float32)

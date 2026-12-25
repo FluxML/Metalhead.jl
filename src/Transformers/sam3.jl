@@ -242,14 +242,14 @@ function sine_position_embedding(m, x)
     return ChainRulesCore.ignore_derivatives() do
         w, h = size(x, 1), size(x, 2)
         T = eltype(x)
-        ys, xs = T.(1:h), T.(1:w)
-        if m.normalize
-            ys = ys ./ (ys[end] + T(1e-6)) .* T(m.scale)
-            xs = xs ./ (xs[end] + T(1e-6)) .* T(m.scale)
+        function coordinates(n)
+            p = similar(x, n)
+            p .= 1:n
+            return m.normalize ? p ./ (T(n) + T(1e-6)) .* T(m.scale) : p
         end
         unit = (; m.num_position_features, m.temperature, scale = 1)
-        pos_y = to_device_of(x, reshape(sine_features(unit, ys), :, 1, h))
-        pos_x = to_device_of(x, reshape(sine_features(unit, xs), :, w, 1))
+        pos_y = reshape(sine_features(unit, coordinates(h)), :, 1, h)
+        pos_x = reshape(sine_features(unit, coordinates(w)), :, w, 1)
         F = m.num_position_features
         pos = cat(repeat(pos_y, 1, w, 1), repeat(pos_x, 1, 1, h); dims = 1)  # (2F, W, H)
         reshape(permutedims(pos, (2, 3, 1)), w, h, 2F, 1)
@@ -587,7 +587,8 @@ function box_rpb_matrix(m::Sam3DetrDecoder, reference_boxes, (h, w))
     _, q, b = size(xyxy)
     T = eltype(xyxy)
     coords_h, coords_w = ChainRulesCore.ignore_derivatives() do
-        to_device_of(xyxy, T.(0:(h - 1)) ./ T(h)), to_device_of(xyxy, T.(0:(w - 1)) ./ T(w))
+        coordinates(n) = (similar(xyxy, n) .= T.(0:(n - 1)) ./ T(n))
+        coordinates(h), coordinates(w)
     end
     deltas_y = reshape(coords_h, 1, h, 1, 1) .- reshape(xyxy[[2, 4], :, :], 2, 1, q, b)
     deltas_x = reshape(coords_w, 1, w, 1, 1) .- reshape(xyxy[[1, 3], :, :], 2, 1, q, b)

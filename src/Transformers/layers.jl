@@ -122,6 +122,15 @@ ChainRulesCore.@non_differentiable to_device_of(::Any...)
 device_indices(x, index) = to_device_of(x, index, Int)
 ChainRulesCore.@non_differentiable device_indices(::Any...)
 
+# A trace has a device type but no concrete device to query.
+function device_positions(x, ids)
+    if Flux.get_device_type(x) <: Flux.ReactantDevice ||
+       Flux.get_device(x) != Flux.get_device(ids)
+        return to_device_of(x, ids, eltype(ids))
+    end
+    return ids
+end
+
 # NNlib can check host indices before transferring them to the GPU. Traced inputs
 # have no host values, so compute their indices with array operations on the device.
 host_or_traced(x) = Flux.get_device_type(x) <: Flux.ReactantDevice ? x : convert(Array, x)

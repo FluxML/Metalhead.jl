@@ -37,7 +37,7 @@ function rotary_tables(m::Qwen3_5TextRotaryEmbedding, x, position_ids)
         size(pos, 1) == 4 && (pos = pos[2:4, :, :])
         size(pos, 1) == 3 && size(pos, 2) == n && size(pos, 3) in (1, b) ||
             error("`position_ids` must have size (3, $n, $b), got $(size(pos))")
-        pos = Flux.get_device(x)(pos)
+        pos = device_positions(x, pos)
         freqs = inv_freq((; rope_type = "default", m.rope_theta), m.rotary_dim, x)
         section = m.mrope_section
         j = 0:(length(freqs) - 1)
@@ -188,9 +188,10 @@ end
 # right before the linear attention, whose state would carry it to the following tokens.
 function mask_padding(x, kv_lengths)
     n = size(x, 2)
-    (kv_lengths === nothing || all(==(n), kv_lengths)) && return x
+    kv_lengths === nothing && return x
+    kv_lengths isa Array && all(==(n), kv_lengths) && return x
     mask = ChainRulesCore.ignore_derivatives() do
-        to_device_of(x, eltype(x).(reshape((1:n) .<= kv_lengths', 1, n, :)))
+        to_device_of(x, reshape((1:n) .<= kv_lengths', 1, n, :))
     end
     return x .* mask
 end

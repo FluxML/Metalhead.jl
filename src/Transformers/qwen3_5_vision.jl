@@ -92,8 +92,7 @@ function axial_rotary_tables(m, rows, cols, x)
         inv_freq = Float64(m.rope_theta) .^ (-(0:2:(spatial - 2)) ./ spatial)
         angles = [inv_freq .* rows'; inv_freq .* cols']
         T = promote_type(eltype(x), Float32)
-        table(a) = copyto!(similar(x, T, size(a)), T.(a))
-        return table(cos.(angles)), table(sin.(angles))
+        return to_device_of(x, cos.(angles), T), to_device_of(x, sin.(angles), T)
     end
 end
 
@@ -166,7 +165,7 @@ function interpolated_pos_embed(pos_embed, grids, rows, cols, x)
     index, weight = ChainRulesCore.ignore_derivatives() do
         index, weight = interpolation_taps(grids, rows, cols, side)
         W = promote_type(eltype(x), Float32)
-        return device_indices(x, index), copyto!(similar(x, W, size(weight)), weight)
+        return device_indices(x, index), to_device_of(x, weight, W)
     end
     e = pos_embed(index)
     return convert_like(x, dropdims(

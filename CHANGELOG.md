@@ -20,6 +20,8 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
   attention. NNlib 0.9.62 is now the minimum version.
 - MoE routing, CLIP text pooling, SAM 3 prompt concatenation, Qwen3.5 image insertion and
   sentence-transformers token pooling let NNlib check host indices before GPU transfer.
+- Reactant traces rotary tables for Z-Image, SAM 3 and Qwen3.5 vision in bulk, avoiding
+  compilation work per table entry.
 
 ### Fixed
 

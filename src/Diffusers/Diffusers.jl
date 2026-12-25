@@ -28,7 +28,8 @@ using ..Metalhead: ArchSpec, AbstractConfigFormat, ModelSource, register!, decla
                    encode_ids, pad_token_id, pad_ids, image_array, image_batch,
                    convert_to_rgb
 using ..Timm: pil_resize
-using ..Transformers: RMSNorm, CausalLM, decoder, embed, to_device_of, device_indices
+using ..Transformers: RMSNorm, CausalLM, decoder, embed, to_device_of, device_indices,
+                      device_positions
 import ..Metalhead: architecture_of, model_args, weights_name, instantiate,
                     instantiate_processor, forward_intermediates, direct_weight_init,
                     ignores_config_key
