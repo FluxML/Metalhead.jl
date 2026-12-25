@@ -6,6 +6,9 @@ outputs as safetensors, then Julia loads those tensors and compares the outputs.
 The [recorded run](results/rtx5090.json) includes the revisions, package versions,
 individual timings, memory counters and errors.
 
+For the same checkpoints and inputs on two Julia backends, see
+[Reactant and eager CUDA.jl](reactant/README.md).
+
 ## RTX 5090 results
 
 We ran the two programs in sequence on arrakis (Ryzen Threadripper PRO 9955WX,

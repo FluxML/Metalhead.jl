@@ -4,12 +4,12 @@ import JSON
 
 function compare_outputs(output, reference, task)
     size(output) == size(reference) || throw(DimensionMismatch(
-        "Metalhead $(size(output)), PyTorch $(size(reference))"))
+        "Output $(size(output)), reference $(size(reference))"))
     all(isfinite, output) && all(isfinite, reference) || error("Nonfinite output")
     target = Float32.(reference)
     diff = Float32.(output) .- target
     errors = (; relative_l2 = norm(diff) / norm(target), max_abs = maximum(abs, diff))
-    if task in ("classify", "prefill", "decode")
+    if task in ("classify", "prefill", "prompt", "decode")
         winners = argmax(output; dims = 1) .== argmax(reference; dims = 1)
         return (; errors..., top1_matches = count(winners))
     elseif task == "pipeline"
@@ -20,7 +20,7 @@ end
 
 function summary_stats(spec, stats)
     scale = spec.task == "decode" ? spec.steps : 1
-    units = spec.task == "prefill" ? spec.batch * spec.length : spec.batch
+    units = spec.task in ("prefill", "prompt") ? spec.batch * spec.length : spec.batch
     ms = Float64.(stats.ms) ./ scale
     return (; latency = median(ms), p90 = quantile(ms, 0.9), rate = 1000 * units / mean(ms))
 end
@@ -47,11 +47,15 @@ function report(io, result)
     end
     println(io, "\n$passed of $(length(result.cases)) cases meet the median latency ",
         "target (ratio ≤ 1.10).\n")
+    memory_report(io, result, :metalhead, :pytorch)
+end
+
+function memory_report(io, result, first_backend, second_backend)
     println(io, "| Case | Batch | Before call (MiB) | One call peak (MiB) | ",
         "Loop peak (MiB) |")
     println(io, "|:--|--:|--:|--:|--:|")
     for spec in result.cases
-        m, p = spec.metalhead, spec.pytorch
+        m, p = getproperty(spec, first_backend), getproperty(spec, second_backend)
         @printf(io, "| %s | %d | %.0f / %.0f | %.0f / %.0f | %.0f / %.0f |\n",
             case_label(spec), spec.batch, m.base_bytes / 2^20, p.base_bytes / 2^20,
             m.peak_bytes / 2^20, p.peak_bytes / 2^20,
