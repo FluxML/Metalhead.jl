@@ -175,9 +175,10 @@ end
 # are what `is_causal = :bottom_right` sets, and NNlib (since 0.9.56) drops a causal mask
 # that excludes no key, as for a step of one token. The first call of an empty cache is the
 # call without one: it attends to the new keys, not to the whole buffer.
-function attend(q, k, v, kv_lengths, ::Nothing; kwargs...)
-    return NNlib.scaled_dot_product_attention(q, k, v; is_causal = true, kv_lengths,
-        q_lengths = query_lengths(kv_lengths, size(q, 3)), kwargs...)
+function attend(q, k, v, kv_lengths, ::Nothing; window = nothing, kwargs...)
+    window = attention_window(size(k, 3), window)
+    return NNlib.scaled_dot_product_attention(q, k, v; is_causal = true, window, kv_lengths,
+        q_lengths = query_lengths(kv_lengths, size(q, 3), window), kwargs...)
 end
 
 function attend(q, k, v, kv_lengths, cache::LayerCache; kwargs...)

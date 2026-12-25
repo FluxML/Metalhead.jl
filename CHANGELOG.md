@@ -11,6 +11,8 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
 - Qwen3.5 generation uses `KVCache` for text and image prompts. It stores attention keys
   and values, convolution tails and recurrent states, and each sequence's rotary position
   offset so images are encoded once.
+- Gemma 3 generation uses `KVCache`, with full history for global attention layers and
+  bounded buffers for sliding-window layers.
 
 ### Changed
 

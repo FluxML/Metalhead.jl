@@ -101,13 +101,15 @@ end
 # The steps of a cache over sequences of different lengths, and over the same length, give
 # the logits of the full forward pass.
 @testset "key-value cache" begin
-    for name in ["llama_tiny", "qwen3_tiny", "granitemoe_tiny", "qwen3_5_text_padded"]
+    for name in ["llama_tiny", "qwen3_tiny", "granitemoe_tiny", "qwen3_5_text_padded",
+            "gemma3_tiny"]
         model = GPU(fixture_model(fixture(name); eltype = Float32))
         vocab = size(model.model.embed_tokens.weight, 2)
         tokens(len, batch) = mod1.((1:len) .* 7 .+ (1:batch)' .* 13, vocab)
         ids = tokens(8, 2)
         steps = [mod1.(tokens(1, 2) .+ 1, vocab), mod1.(tokens(3, 2) .+ 2, vocab)]
-        for lengths in ([8, 5], [8, 8])
+        short = name == "gemma3_tiny" ? 1 : 5
+        for lengths in ([8, short], [8, 8])
             mask = [i <= l ? 1 : 0 for i in 1:8, l in lengths]
             cache = KVCache(model, 2, 16)
             logits, _ = model(GPU(ids); attention_mask = GPU(mask), cache)

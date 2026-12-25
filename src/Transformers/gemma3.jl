@@ -58,20 +58,29 @@ end
 end
 Flux.@layer Gemma3Attention
 
+cache_capacity(m::Gemma3Attention, max_len) =
+    min(max_len, something(m.sliding_window, max_len))
+
 function (m::Gemma3Attention)(x, position_embeddings, kv_lengths = nothing)
+    return first(gemma3_attention(m, x, position_embeddings, kv_lengths, nothing))
+end
+
+function gemma3_attention(m::Gemma3Attention, x, position_embeddings, kv_lengths, cache)
     _, n, b = size(x)
     cos, sin = position_embeddings[m.layer_type]
+    offset = rotary_offset(cache)
     q = m.q_norm(reshape(m.q_proj(x), m.head_dim, :, n, b))
     k = m.k_norm(reshape(m.k_proj(x), m.head_dim, :, n, b))
     v = reshape(m.v_proj(x), m.head_dim, :, n, b)
-    q = NNlib.apply_rotary_embedding(q, cos, sin)
-    k = NNlib.apply_rotary_embedding(k, cos, sin)
-    y = NNlib.scaled_dot_product_attention(q, k, v;
-        fdrop = attention_fdrop(m.attention_dropout, q),
-        scale = m.scaling, is_causal = true, kv_lengths,
-        window = attention_window(n, m.sliding_window),
-        q_lengths = query_lengths(kv_lengths, n, m.sliding_window))
-    return m.o_proj(reshape(y, :, n, b))
+    q = NNlib.apply_rotary_embedding(q, cos, sin; offset)
+    k = NNlib.apply_rotary_embedding(k, cos, sin; offset)
+    kwargs = (; fdrop = attention_fdrop(m.attention_dropout, q), scale = m.scaling)
+    y, update = if cache === nothing || m.sliding_window === nothing
+        attend(q, k, v, kv_lengths, cache; window = m.sliding_window, kwargs...), nothing
+    else
+        attend_window(q, k, v, kv_lengths, cache, m.sliding_window; kwargs...)
+    end
+    return m.o_proj(reshape(y, :, n, b)), update
 end
 
 # Gemma's decoder layer normalises the outputs of the attention and of the MLP too.
@@ -87,9 +96,37 @@ Flux.@layer Gemma3DecoderLayer
 
 function (m::Gemma3DecoderLayer)(x, position_embeddings, kv_lengths = nothing)
     h = m.self_attn(m.input_layernorm(x), position_embeddings, kv_lengths)
+    return gemma3_residual(m, x, h)
+end
+
+function gemma3_residual(m::Gemma3DecoderLayer, x, h)
     x = x .+ m.post_attention_layernorm(h)
     h = m.mlp(m.pre_feedforward_layernorm(x))
     return x .+ m.post_feedforward_layernorm(h)
+end
+
+function cached_decode(m::LlamaModel{E, L}, x, cache, start, stop, kv_lengths,
+        offset) where {E, L <: AbstractVector{<:Gemma3DecoderLayer}}
+    chunk = size(x, 2) > 1 && !all(iszero, start)
+    A = eltype(cache.keys)
+    updates = chunk ? Vector{Union{Nothing, Tuple{A, A}}}(nothing, length(m.layers)) :
+              nothing
+    for (i, layer) in enumerate(m.layers)
+        layer_cache = LayerCache(cache.keys[i], cache.values[i], start, stop, offset)
+        h, update = gemma3_attention(layer.self_attn, layer.input_layernorm(x),
+            cache.position_embeddings, kv_lengths, layer_cache)
+        x = gemma3_residual(layer, x, h)
+        updates === nothing || (updates[i] = update)
+    end
+    x = m.norm(x)
+    if updates !== nothing
+        for (i, update) in enumerate(updates)
+            update === nothing && continue
+            layer_cache = LayerCache(cache.keys[i], cache.values[i], start, stop, offset)
+            store_window!(layer_cache, update...)
+        end
+    end
+    return x
 end
 
 # Gemma3RotaryEmbedding: the rotary embeddings of each layer type, in a NamedTuple.
@@ -104,6 +141,8 @@ end
     generation_config
 end
 Flux.@layer Gemma3ForCausalLM
+
+cacheable(::Gemma3ForCausalLM) = true
 
 function forward_head(m::Gemma3ForCausalLM, x; pre_logits::Bool = false)
     pre_logits && return x
@@ -197,8 +236,10 @@ function gemma3_layer_types(; num_hidden_layers, layer_types, sliding_window_pat
         t in supported ||
             error("`layer_types` entry $(repr(t)) is not supported; supported: $supported")
     end
-    "sliding_attention" in types && sliding_window === nothing &&
-        error("`sliding_window` is required by the \"sliding_attention\" layers")
+    if "sliding_attention" in types
+        sliding_window isa Integer && sliding_window > 0 ||
+            error("`sliding_window` must be a positive integer for local attention")
+    end
     return Symbol.(types)
 end
 
