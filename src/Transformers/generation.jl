@@ -269,10 +269,10 @@ settings `kwargs` change them: `max_new_tokens`, `do_sample`, `temperature`, `to
 from `rng`. The other keyword arguments are the inputs of the model, such as the
 `pixel_values` of Qwen3.5.
 
-The models with a [`KVCache`](@ref Metalhead.Transformers.KVCache) run on the prompts, then
-on each new token alone; the others (Gemma 3 and Qwen3.5) on the whole sequences at each
-step. The logits processors and the sampler run on the device of the model; on a GPU, each
-step copies only the new tokens to the host.
+With a [`KVCache`](@ref Metalhead.Transformers.KVCache), the model runs on the prompts and
+then on each new token alone. Gemma 3 and Qwen3.5 image prompts run on the whole sequences
+at each step. The logits processors and the sampler run on the device of the model. On a
+GPU, each step copies only the new tokens to the host.
 
 # Examples
 
@@ -360,7 +360,7 @@ function cached_decoding(m, ids, mask, max_len)
             x, _ = forward_features(m, device_indices(weight, ids); attention_mask, cache)
             return forward_head(m, last_tokens(x, cache.lengths))
         end
-        capacity = size(first(cache.keys), 3)
+        capacity = cache.max_len
         maximum(cache.lengths) < capacity ||
             (cache = grown(cache, m, min(max_len, 2 * capacity)))
         x, _ = forward_features(m, device_indices(weight, reshape(next, 1, :)); cache)
@@ -375,6 +375,7 @@ function grown(cache::KVCache, m, max_len)
     for (a, b) in zip([new.keys; new.values], [cache.keys; cache.values])
         view(a, :, :, axes(b, 3), :) .= b
     end
+    cache.linear_states === nothing || copyto!(new.linear_states, cache.linear_states)
     new.lengths .= cache.lengths
     return new
 end

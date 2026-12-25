@@ -1,7 +1,7 @@
 # Ported from transformers.models.qwen3_5.modeling_qwen3_5 (transformers 5.20, Apache-2.0,
 # The Hugging Face Team): the text model `Qwen3_5ForCausalLM`, a hybrid of gated attention
 # and gated delta rule (linear attention) layers. Validated against
-# test/fixtures/qwen3_5_text_*. The cache of generation is not ported.
+# test/fixtures/qwen3_5_text_*.
 
 """
     Qwen3_5TextRotaryEmbedding(rotary_dim, rope_theta, mrope_section)
@@ -19,6 +19,9 @@ three are equal for text.
 end
 Flux.@layer Qwen3_5TextRotaryEmbedding
 
+qwen3_5_text_rotary(m::Qwen3_5TextRotaryEmbedding) =
+    RotaryEmbedding(m.rotary_dim, (; rope_type = "default", m.rope_theta))
+
 # The cosines and sines (rotary_dim ÷ 2, 1, seq_len, batch) of the positions
 # `position_ids`, of size (3, seq_len, batch) or (3, seq_len, 1), in the element type and on
 # the device of the hidden states `x`. A first row of four is transformers' text position,
@@ -27,8 +30,7 @@ function rotary_tables(m::Qwen3_5TextRotaryEmbedding, x, position_ids)
     return ChainRulesCore.ignore_derivatives() do
         n, b = size(x, 2), size(x, 3)
         if position_ids === nothing
-            rotary = RotaryEmbedding(m.rotary_dim, (; rope_type = "default", m.rope_theta))
-            c, s = rotary_tables(rotary, x, n)
+            c, s = rotary_tables(qwen3_5_text_rotary(m), x, n)
             return reshape(c, :, 1, n, 1), reshape(s, :, 1, n, 1)
         end
         pos = position_ids
@@ -73,7 +75,8 @@ end
 end
 Flux.@layer Qwen3_5Attention
 
-function (m::Qwen3_5Attention)(x, position_embeddings, kv_lengths = nothing)
+function (m::Qwen3_5Attention)(x, position_embeddings, kv_lengths = nothing,
+        cache = nothing)
     _, n, b = size(x)
     query_gate = reshape(m.q_proj(x), m.head_dim, 2, :, n, b)
     q = m.q_norm(query_gate[:, 1, :, :, :])
@@ -83,9 +86,7 @@ function (m::Qwen3_5Attention)(x, position_embeddings, kv_lengths = nothing)
     cos, sin = position_embeddings
     q = apply_partial_rotary(q, cos, sin)
     k = apply_partial_rotary(k, cos, sin)
-    y = NNlib.scaled_dot_product_attention(q, k, v;
-        fdrop = attention_fdrop(m.attention_dropout, q),
-        is_causal = true, kv_lengths, q_lengths = query_lengths(kv_lengths, n))
+    y = attend(q, k, v, kv_lengths, cache; fdrop = attention_fdrop(m.attention_dropout, q))
     return m.o_proj(reshape(y, :, n, b) .* sigmoid.(gate))
 end
 
@@ -153,6 +154,12 @@ Flux.f16(m::Qwen3_5GatedDeltaNet, cx) = convert_except_A_log(f16, m, cx)
 Flux.bf16(m::Qwen3_5GatedDeltaNet, cx) = convert_except_A_log(bf16, m, cx)
 
 function (m::Qwen3_5GatedDeltaNet)(x, kv_lengths = nothing)
+    return first(gated_delta_forward(m, x, kv_lengths))
+end
+
+function gated_delta_forward(m::Qwen3_5GatedDeltaNet, x, kv_lengths, state = nothing)
+    lengths = state === nothing ? nothing : kv_lengths
+    conv_state, recurrent_state = something(state, (nothing, nothing))
     x = mask_padding(x, kv_lengths)
     _, n, b = size(x)
     key_dim = m.head_k_dim * m.num_k_heads
@@ -161,7 +168,8 @@ function (m::Qwen3_5GatedDeltaNet)(x, kv_lengths = nothing)
     # under f16 or bf16, as cuDNN does.
     w = view(m.conv1d.weight, size(m.conv1d.weight, 1):-1:1, 1, :)
     Acc = promote_type(eltype(w), Float32)
-    mixed, _ = NNlib.causal_conv1d(projected, eltype(w) === Acc ? w : Acc.(w))
+    mixed, conv_state = NNlib.causal_conv1d(projected, eltype(w) === Acc ? w : Acc.(w);
+        state = conv_state, lengths)
     qkv = m.activation.(eltype(projected).(mixed))
     q = reshape(qkv[1:key_dim, :, :], m.head_k_dim, :, n, b)
     k = reshape(qkv[(key_dim + 1):(2key_dim), :, :], m.head_k_dim, :, n, b)
@@ -171,9 +179,9 @@ function (m::Qwen3_5GatedDeltaNet)(x, kv_lengths = nothing)
     # in at least Float32, as transformers' `.float()`
     T = promote_type(eltype(x), Float32)
     g = .-exp.(T.(m.A_log)) .* softplus.(T.(m.in_proj_a(x)) .+ T.(m.dt_bias))
-    y = chunk_gated_delta_rule(q, k, v, g, beta)
+    y, recurrent_state = chunk_gated_delta_rule(q, k, v, g, beta, recurrent_state; lengths)
     y = m.norm(reshape(y, m.head_v_dim, :), reshape(z, m.head_v_dim, :))
-    return m.out_proj(reshape(y, :, n, b))
+    return m.out_proj(reshape(y, :, n, b)), (conv_state, recurrent_state)
 end
 
 # transformers' `apply_mask_to_padding_states`: zero the padding of a batch padded on the
@@ -201,8 +209,14 @@ the recurrence in chunks of up to `chunk_size` tokens and returns outputs in the
 type of `v`.
 """
 function chunk_gated_delta_rule(q, k, v, g, beta; chunk_size = 64)
+    return first(chunk_gated_delta_rule(q, k, v, g, beta, nothing; chunk_size))
+end
+
+function chunk_gated_delta_rule(q, k, v, g, beta, initial_state;
+        chunk_size = 64, lengths = nothing)
     T = promote_type(eltype(q), eltype(k), eltype(v), Float32)
-    return first(NNlib.gated_delta_rule(l2norm(T.(q)), l2norm(T.(k)), v, g, beta; chunk_size))
+    return NNlib.gated_delta_rule(l2norm(T.(q)), l2norm(T.(k)), v, g, beta;
+        initial_state, lengths, chunk_size)
 end
 
 # transformers' `l2norm` over the features
@@ -236,17 +250,22 @@ end
 Flux.@layer Qwen3_5TextModel
 
 function (m::Qwen3_5TextModel)(input_ids::AbstractMatrix{<:Integer};
-        attention_mask = nothing, position_ids = nothing)
+        attention_mask = nothing, position_ids = nothing, cache = nothing)
+    if cache !== nothing
+        position_ids === nothing || throw(ArgumentError(
+            "omit `position_ids` when using a Qwen3.5 text cache"))
+        return cached_forward(m, input_ids, attention_mask, cache)
+    end
     return qwen3_5_decode(m, m.embed_tokens(input_ids), position_ids; attention_mask)
 end
 
 function (m::Qwen3_5TextModel)(input_ids::AbstractVector{<:Integer};
-        attention_mask = nothing, position_ids = nothing)
+        attention_mask = nothing, position_ids = nothing, cache = nothing)
     mask = attention_mask === nothing ? nothing : reshape(attention_mask, :, 1)
     pos = position_ids === nothing ? nothing :
           reshape(position_ids, size(position_ids, 1), :, 1)
-    y = m(reshape(input_ids, :, 1); attention_mask = mask, position_ids = pos)
-    return dropdims(y; dims = 3)
+    return one_output(m(reshape(input_ids, :, 1); attention_mask = mask,
+        position_ids = pos, cache))
 end
 
 """
@@ -279,6 +298,66 @@ function decoder_inputs(m::Qwen3_5TextModel, inputs_embeds, position_ids, attent
     return inputs_embeds, position_embeddings, kv_lengths
 end
 
+function build_kv_cache(m::Qwen3_5TextModel, batch_size, max_len)
+    weight = m.embed_tokens.weight
+    attentions = (layer.self_attn for layer in m.layers if layer.self_attn !== nothing)
+    keys, values = kv_buffers(weight, attentions, batch_size, max_len)
+    T = eltype(weight)
+    C = typeof(similar(weight, T, 0, 0, 0))
+    R = typeof(similar(weight, promote_type(T, Float32), 0, 0, 0, 0))
+    states = Vector{Union{Nothing, Tuple{C, R}}}(nothing, length(m.layers) - length(keys))
+    positions = isempty(keys) ? nothing :
+                rotary_tables(qwen3_5_text_rotary(m.rotary_emb), weight, max_len)
+    return KVCache(keys, values, zeros(Int, batch_size), positions, states, max_len)
+end
+
+function qwen3_5_cache_tables(tables, n, offset)
+    selected = if offset isa Integer
+        positions = (offset + 1):(offset + n)
+        map(t -> view(t, :, positions), tables)
+    else
+        positions = (1:n) .+ offset'
+        map(t -> NNlib.gather(t, positions), tables)
+    end
+    return map(t -> reshape(t, size(t, 1), 1, n, size(t, 3)), selected)
+end
+
+function cached_forward(m::Qwen3_5TextModel, input_ids, attention_mask, cache::KVCache)
+    states = cache.linear_states
+    nlinear = count(l -> l.linear_attn !== nothing, m.layers)
+    states !== nothing && length(states) == nlinear &&
+        length(cache.keys) == length(m.layers) - nlinear ||
+        throw(ArgumentError("the cache must match the Qwen3.5 decoder layers"))
+    start, stop, kv_lengths = cache_step_lengths(cache, input_ids, attention_mask)
+    x = m.embed_tokens(input_ids)
+    offset = allequal(start) ? first(start) : start
+    tables = isempty(cache.keys) ? nothing :
+             qwen3_5_cache_tables(cache.position_embeddings, size(input_ids, 1), offset)
+    # Commit the recurrent states and lengths together after the forward pass succeeds.
+    next_states = similar(states)
+    linear, attention = 0, 0
+    for layer in m.layers
+        h = layer.input_layernorm(x)
+        if layer.self_attn === nothing
+            linear += 1
+            state = something(states[linear], (nothing, nothing))
+            h, next_states[linear] = gated_delta_forward(layer.linear_attn, h, kv_lengths,
+                state)
+        else
+            attention += 1
+            layer_cache = LayerCache(cache.keys[attention], cache.values[attention],
+                start, stop, offset)
+            h = layer.self_attn(h, tables, kv_lengths, layer_cache)
+        end
+        x = x .+ h
+        x = x .+ layer.mlp(layer.post_attention_layernorm(x))
+    end
+    x = m.norm(x)
+    copyto!(states, next_states)
+    cache.lengths .= stop
+    return x, cache
+end
+
 @concrete struct Qwen3_5ForCausalLM <: CausalLM
     model
     lm_head
@@ -286,9 +365,11 @@ end
 end
 Flux.@layer Qwen3_5ForCausalLM
 
+cacheable(::Qwen3_5ForCausalLM) = true
+
 function forward_features(m::Qwen3_5ForCausalLM, input_ids::AbstractArray{<:Integer};
-        attention_mask = nothing, position_ids = nothing)
-    return m.model(input_ids; attention_mask, position_ids)
+        attention_mask = nothing, position_ids = nothing, cache = nothing)
+    return m.model(input_ids; attention_mask, position_ids, cache)
 end
 
 function forward_head(m::Qwen3_5ForCausalLM, x; pre_logits::Bool = false)
@@ -543,7 +624,12 @@ each image of `pixel_values` and `image_grid_thw` (see
 Metalhead.Transformers.qwen3_5_for_conditional_generation)).
 """
 function (m::Qwen3_5Model)(input_ids::AbstractMatrix{<:Integer}; pixel_values = nothing,
-        image_grid_thw = nothing, attention_mask = nothing)
+        image_grid_thw = nothing, attention_mask = nothing, cache = nothing)
+    if cache !== nothing
+        pixel_values === nothing ||
+            throw(ArgumentError("a Qwen3.5 cache requires text inputs"))
+        return m.language_model(input_ids; attention_mask, cache)
+    end
     x, positions = multimodal_inputs(m, input_ids, pixel_values, image_grid_thw,
         attention_mask)
     return qwen3_5_decode(m.language_model, x, positions; attention_mask)
@@ -552,8 +638,7 @@ end
 function (m::Qwen3_5Model)(input_ids::AbstractVector{<:Integer}; attention_mask = nothing,
         kwargs...)
     mask = attention_mask === nothing ? nothing : reshape(attention_mask, :, 1)
-    y = m(reshape(input_ids, :, 1); attention_mask = mask, kwargs...)
-    return dropdims(y; dims = 3)
+    return one_output(m(reshape(input_ids, :, 1); attention_mask = mask, kwargs...))
 end
 
 # The 0-based (3, seq_len, batch) positions of the multimodal rotary embedding, transformers'
@@ -619,6 +704,8 @@ end
 end
 Flux.@layer Qwen3_5ForConditionalGeneration
 
+cacheable(::Qwen3_5ForConditionalGeneration) = true
+
 function forward_features(m::Qwen3_5ForConditionalGeneration,
         input_ids::AbstractArray{<:Integer}; kwargs...)
     return m.model(input_ids; kwargs...)
@@ -637,13 +724,15 @@ ignored. The `input_ids` of one text, a vector, give the logits (or hidden state
 `(vocab_size, seq_len)`, so that `logits[:, end]` are those of the next token. A batch is
 padded on the right, as the processor pads it, and each text gets the outputs it gets
 alone, at the positions of its tokens.
+With text inputs, `model(inputs; cache)` returns `(logits, cache)`.
 """
-function (m::Qwen3_5ForConditionalGeneration)(inputs::NamedTuple)
-    return forward_head(m, forward_features(m, inputs))
-end
-function (m::Qwen3_5Model)(inputs::NamedTuple)
+function (m::Qwen3_5ForConditionalGeneration)(inputs::NamedTuple; cache = nothing)
     input_ids, kwargs = token_inputs(m, inputs)
-    return m(input_ids; kwargs...)
+    return m(input_ids; kwargs..., cache)
+end
+function (m::Qwen3_5Model)(inputs::NamedTuple; cache = nothing)
+    input_ids, kwargs = token_inputs(m, inputs)
+    return m(input_ids; kwargs..., cache)
 end
 
 input_keys(::Qwen3_5Model) = (:attention_mask, :pixel_values, :image_grid_thw)

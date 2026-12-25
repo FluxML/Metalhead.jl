@@ -6,6 +6,11 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
 
 ## [0.10.1]
 
+### Added
+
+- Qwen3.5 text generation uses `KVCache`, which stores the attention keys and values and
+  the linear-attention layers' convolution tails and recurrent states.
+
 ### Changed
 
 - Qwen3.5 and its variants use NNlib's causal convolution and gated delta rule for linear

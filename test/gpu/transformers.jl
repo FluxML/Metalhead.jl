@@ -84,7 +84,7 @@ end
 # The steps of a cache over sequences of different lengths, and over the same length, give
 # the logits of the full forward pass.
 @testset "key-value cache" begin
-    for name in ["llama_tiny", "qwen3_tiny", "granitemoe_tiny"]
+    for name in ["llama_tiny", "qwen3_tiny", "granitemoe_tiny", "qwen3_5_text_padded"]
         model = GPU(fixture_model(fixture(name); eltype = Float32))
         vocab = size(model.model.embed_tokens.weight, 2)
         tokens(len, batch) = mod1.((1:len) .* 7 .+ (1:batch)' .* 13, vocab)
