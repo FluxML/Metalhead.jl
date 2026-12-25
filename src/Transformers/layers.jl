@@ -297,11 +297,11 @@ which are nondeterministic, and slow in `BFloat16` on GPUs before sm_90.
 function moe_experts(gate_up, down, act, x, top_k_index, top_k_weights)
     k, n = size(top_k_index)
     token, rank, ends = expert_groups(top_k_index, size(gate_up, 3))
-    xs = NNlib.gather(x, device_indices(x, token))
+    # NNlib checks host indices before copying them to the GPU.
+    xs = NNlib.gather(x, token)
     h = gated(act, grouped_mul(batched_transpose(gate_up), xs, ends))
     y = grouped_mul(batched_transpose(down), h, ends)
-    ys = reshape(NNlib.gather(y, device_indices(x, rank)), :, k, n) .*
-         reshape(top_k_weights, 1, k, n)
+    ys = reshape(NNlib.gather(y, rank), :, k, n) .* reshape(top_k_weights, 1, k, n)
     return dropdims(sum(ys; dims = 2); dims = 2)
 end
 

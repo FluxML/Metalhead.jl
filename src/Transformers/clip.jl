@@ -159,8 +159,7 @@ function (m::CLIPTextModel)(input_ids; attention_mask = nothing)
     x = m.final_layer_norm(x)
     d, n, b = size(x)
     index = ChainRulesCore.ignore_derivatives() do
-        return device_indices(x, eos_positions(input_ids, m.eos_token_id) .+
-                                 n .* (0:(b - 1)))
+        return eos_positions(input_ids, m.eos_token_id) .+ n .* (0:(b - 1))
     end
     return (; last_hidden_state = x, pooler_output = NNlib.gather(reshape(x, d, :), index))
 end

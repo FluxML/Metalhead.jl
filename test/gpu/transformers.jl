@@ -23,6 +23,17 @@ end
     end
 end
 
+@testset "Qwen3.5 linear attention" begin
+    model = fixture_model(fixture("qwen3_5_text_padded"); eltype = Float32)
+    layer = model.model.layers[1].linear_attn
+    layer_gpu = GPU(layer)
+    hidden = size(layer.in_proj_qkv.weight, 2)
+    x = randn(Xoshiro(1), Float32, hidden, 70, 2)
+    @test check_gradient(layer_gpu, GPU(x), [70, 66])
+    step = x[:, 1:1, :]
+    @test Array(layer_gpu(GPU(step))) ≈ layer(step) rtol = GPU_RTOL
+end
+
 @testset "bfloat16" begin
     for name in ["llama_tiny", "granitemoe_tiny"]
         args, kwargs = gpu_inputs(name)
@@ -59,7 +70,9 @@ end
         size = (; shortest_edge = 16, longest_edge = 256))
     proc = T.Qwen3VLProcessor(ip,
         IdsTokenizer(Dict("<|image_pad|>" => 60, "<|video_pad|>" => 61)))
-    inputs = proc(; images = [rand(UInt8, 12, 8, 3), rand(UInt8, 9, 7, 3)],
+    rng = Xoshiro(1)
+    images = [rand(rng, UInt8, 12, 8, 3), rand(rng, UInt8, 9, 7, 3)]
+    inputs = proc(; images,
         text = ["5 62 <|image_pad|> 63 7 8", "62 <|image_pad|> 63 9 10 11 12 13 14"])
     @test inputs.attention_mask[end, :] == [0, 1]
     y = model(inputs)
