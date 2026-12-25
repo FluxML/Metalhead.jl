@@ -1,6 +1,6 @@
 using Test
 
-include("report.jl")
+include("reactant/report.jl")
 
 @testset "Latency and throughput" begin
     stats = (; ms = [16.0, 32.0, 144.0])
@@ -36,4 +36,22 @@ end
     @test occursin("1 / 1 | 3 / 3 | 4 / 4", text)
     @test occursin("1.10× | 1.00%", text)
     @test occursin("1 of 1 cases", text)
+end
+
+@testset "Reactant and eager CUDA" begin
+    env = (; gpu = "test", revision = "abc", flux = "0.16", nnlib = "0.9", julia = "1")
+    spec = (; name = "prompt_1", repo = "Qwen/Qwen3", task = "prompt", batch = 1,
+        length = 128)
+    stats = (; base_bytes = 2^20, peak_bytes = 2 * 2^20, loop_peak_bytes = 3 * 2^20)
+    run(s) = (; env, warmup = 1, samples = 1, cases = [(; spec..., stats = s)])
+    cuda = JSON.parse(JSON.json(run((; stats..., ms = [8.0]))))
+    compiled = run((; stats..., ms = [4.0], compile_s = 1.25))
+    outputs = Dict(spec.name => Float32[3, 4])
+    result = compare_runs(cuda, compiled, outputs, outputs)
+    @test only(result.cases).errors.top1_matches == 1
+    text = sprint(reactant_report, result)
+    @test occursin("16000.0 / 32000.0 | 2.00× | 1.25 | 0.00%", text)
+    @test occursin("1 / 1 | 2 / 2 | 3 / 3", text)
+    cuda.cases[1]["length"] = 64
+    @test_throws ErrorException compare_runs(cuda, compiled, outputs, outputs)
 end

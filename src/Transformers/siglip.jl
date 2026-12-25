@@ -179,12 +179,12 @@ token attends to every other, but to the padding after the ones of `attention_ma
 end
 Flux.@layer SiglipTextModel
 
-function (m::SiglipTextModel)(input_ids::AbstractMatrix{<:Integer}; attention_mask = nothing)
+function (m::SiglipTextModel)(input_ids::AbstractMatrix; attention_mask = nothing)
     kv_lengths = kv_lengths_of(attention_mask, input_ids)
     x = m.final_layer_norm(m.encoder(m.embeddings(input_ids), kv_lengths))
     return (; last_hidden_state = x, pooler_output = m.head(x[:, end, :]))
 end
-function (m::SiglipTextModel)(input_ids::AbstractVector{<:Integer}; attention_mask = nothing)
+function (m::SiglipTextModel)(input_ids::AbstractVector; attention_mask = nothing)
     mask = attention_mask === nothing ? nothing : reshape(attention_mask, :, 1)
     return m(reshape(input_ids, :, 1); attention_mask = mask)
 end

@@ -5,43 +5,7 @@ using LinearAlgebra: BLAS
 import HuggingFaceTokenizers, NNlib, SafeTensors
 
 include("report.jl")
-
-function measure(run, prepare, warmup, samples)
-    CUDA.reclaim()
-    pool = CUDA.memory_pool(CUDA.device())
-    CUDA.attribute!(pool, CUDA.MEMPOOL_ATTR_USED_MEM_HIGH, UInt64(0))
-    for _ in 1:warmup
-        run(prepare())
-    end
-    times = Float64[]
-    gc_ms = Float64[]
-    for _ in 1:samples
-        state = prepare()
-        CUDA.synchronize()
-        gc_start = Base.gc_time_ns()
-        start = time_ns()
-        run(state)
-        CUDA.synchronize()
-        push!(times, (time_ns() - start) / 1e6)
-        push!(gc_ms, (Base.gc_time_ns() - gc_start) / 1e6)
-    end
-    loop_peak = CUDA.attribute(UInt64, pool, CUDA.MEMPOOL_ATTR_USED_MEM_HIGH)
-
-    # Measure a single warmed invocation, including the resident model and inputs.
-    GC.gc(true)
-    state = prepare()
-    CUDA.reclaim()
-    CUDA.synchronize()
-    base = CUDA.used_memory()
-    CUDA.attribute!(pool, CUDA.MEMPOOL_ATTR_USED_MEM_HIGH, UInt64(0))
-    output = run(state)
-    CUDA.synchronize()
-    peak = CUDA.attribute(UInt64, pool, CUDA.MEMPOOL_ATTR_USED_MEM_HIGH)
-    0 < base <= peak || error("CUDA's stream-ordered memory pool is required")
-    output isa CuArray{BFloat16} || error("Expected CUDA BF16, got $(typeof(output))")
-    return Array(output), (; ms = times, gc_ms, base_bytes = base, peak_bytes = peak,
-        loop_peak_bytes = loop_peak)
-end
+include("measure.jl")
 
 function language_model(model, ids, n, task)
     prompt = ids[1:n, :]
