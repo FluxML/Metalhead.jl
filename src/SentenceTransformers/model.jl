@@ -167,6 +167,11 @@ The texts are encoded with the string `prompt` before each, or with the prompt n
 given; in batches of `batch_size` texts of similar lengths, on the device of the model. The
 embeddings keep their first `truncate_dim` features, and are then normalized with
 `normalize_embeddings = true`.
+
+On a Reactant device, `encode` compiles the model for each padded input shape and reuses
+the compiled functions across calls. It pads token counts to powers of two up to the
+model's length limit, and rounds the number of texts up to a power of two, at most
+`batch_size`. The last batch is filled to the size of the first.
 """
 function encode(m::SentenceTransformer, texts; prompt_name = nothing, prompt = nothing,
         batch_size::Integer = 32, normalize_embeddings::Bool = false,
@@ -179,8 +184,8 @@ function encode(m::SentenceTransformer, texts; prompt_name = nothing, prompt = n
     # longest first, as sentence-transformers batches them, so that a batch pads little
     order = sortperm(length.(list); rev = true)
     embeddings = map(Iterators.partition(order, batch_size)) do batch
-        features = device(preprocess(m, list[batch]; prompt))
-        y = m(features).sentence_embedding
+        features = preprocess(m, list[batch]; prompt)
+        y = encode_batch(device, m, features, min(nextpow(2, length(list)), batch_size))
         truncate_dim === nothing || (y = y[1:min(truncate_dim, size(y, 1)), :])
         normalize_embeddings && (y = normalize(y))
         return Flux.cpu(y)
@@ -189,6 +194,8 @@ function encode(m::SentenceTransformer, texts; prompt_name = nothing, prompt = n
     matrix = matrix[:, invperm(order)]
     return one_text ? vec(matrix) : matrix
 end
+
+encode_batch(device, m, features, batch_size) = m(device(features)).sentence_embedding
 
 """
     encode_query(model::SentenceTransformer, texts; kwargs...)

@@ -13,6 +13,9 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
   offset so images are encoded once.
 - Gemma 3 generation uses `KVCache`, with full history for global attention layers and
   bounded buffers for sliding-window layers.
+- On Reactant devices, `generate` and `encode` compile and reuse their inference calls.
+  `KVCache` tracks each sequence's position across compiled steps for dense Llama, Qwen2,
+  Qwen3, Granite and Gemma 3 models (#431).
 - A License column in the [model list](https://fluxml.ai/Metalhead.jl/dev/models/): the license
   on the model card of each validated checkpoint, at its validated revision, which the metadata
   of new references also records (#311).
@@ -32,6 +35,7 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
   unpadded inputs, and of the FLUX.2 transformer (#313).
 - Reactant can trace right-padded batches in CLIP and sentence-transformers, the BERT,
   ModernBERT and XLM-RoBERTa text encoders, and SAM 3 with box prompts (#425, #426, #427).
+- Reactant can trace the scaled rotary embeddings of Llama 3.1 and later (#432).
 
 ## [0.10.0] - 2026-11-08
 

@@ -272,8 +272,13 @@ from `rng`. The other keyword arguments are the inputs of the model, such as the
 
 With a [`KVCache`](@ref Metalhead.Transformers.KVCache), the model runs on the prompts and
 then on each new token alone. Qwen3.5 encodes images once, during prefill. The logits
-processors and the sampler run on the device of the model. On a GPU, each step copies only
-the new tokens to the host.
+processors and the sampler run on the device of the model with eager execution.
+
+On a Reactant device, `generate` compiles the prompt and a single-token step for dense
+Llama, Qwen2, Qwen3, Granite and Gemma 3 models. The cache starts with room for 256 tokens
+after the prompt and grows when full, which compiles a new step. Prompt length and cache
+capacity round up to powers of two so calls with similar lengths can reuse the compiled
+functions. Only the next-token logits go back to the host for logit processing and sampling.
 
 # Examples
 
@@ -316,9 +321,8 @@ function generate(m::CausalLM, input_ids::AbstractMatrix{<:Integer}; attention_m
     n = new_tokens(c, size(ids, 1))
     eos = collect(c.eos_token_id) .+ 1
     pad = something(c.pad_token_id, isempty(eos) ? 0 : first(eos) - 1) + 1
-    decode = cacheable(m, model_inputs) ?
-             cached_decoding(m, ids, mask, size(ids, 1) + n - 1, model_inputs) :
-             full_decoding(m, ids, lengths, pad, model_inputs)
+    weight = first(decoder(m)).embed_tokens.weight
+    decode = decoding(weight, m, ids, mask, lengths, pad, size(ids, 1) + n - 1, model_inputs)
     logits = decode(nothing)
     on_device(a) = copyto!(similar(logits, eltype(a), size(a)), a)
     vocab = axes(logits, 1)
@@ -346,6 +350,11 @@ function generate(m::CausalLM, input_ids::AbstractMatrix{<:Integer}; attention_m
         logits = decode(next)
     end
     return stack(tokens; dims = 1)
+end
+
+function decoding(weight, m, ids, mask, lengths, pad, max_len, model_inputs)
+    cacheable(m, model_inputs) && return cached_decoding(m, ids, mask, max_len, model_inputs)
+    return full_decoding(m, ids, lengths, pad, model_inputs)
 end
 
 # The logits of the next token of each sequence after the prompts (`decode(nothing)`), then

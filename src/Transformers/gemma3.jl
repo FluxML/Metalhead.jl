@@ -107,7 +107,8 @@ end
 
 function cached_decode(m::LlamaModel{E, L}, x, cache, start, stop, kv_lengths,
         offset) where {E, L <: AbstractVector{<:Gemma3DecoderLayer}}
-    chunk = size(x, 2) > 1 && !all(iszero, start)
+    # Only eager execution defers the ring-buffer writes until after the last layer.
+    chunk = size(x, 2) > 1 && start isa Vector && !all(iszero, start)
     A = eltype(cache.keys)
     updates = chunk ? Vector{Union{Nothing, Tuple{A, A}}}(nothing, length(m.layers)) :
               nothing
