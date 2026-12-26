@@ -72,6 +72,13 @@ The prompts are in `model.prompts`; `encode` takes another one by name (`prompt_
 as a string (`prompt`). Models trained to work with fewer features (Matryoshka embeddings)
 take `truncate_dim`, which `create_model(repo; truncate_dim = 256)` sets for every call.
 
+With `using Flux, Reactant`, move the model to `reactant_device()` before calling
+`encode`, `encode_query` or `encode_document`. Tokenization stays on the host. Metalhead
+compiles the model once per padded shape and reuses the result across calls. It pads
+the last batch to the size of the first and rounds the number of tokens up to a power
+of two, capped at the model's length limit. The returned embeddings omit the padding
+and follow the original order of the texts.
+
 ## Inputs and outputs
 
 - `model(features)` takes a NamedTuple with the token indices `input_ids` (from 1) and, for a

@@ -173,6 +173,50 @@ caching. Gemma 3 keeps only the last `sliding_window` tokens in the cache of its
 attention layers. Qwen3.5 encodes images once at prefill. Beam search and the other
 decoding strategies of transformers are left to your loop (see the [scope](@ref scope)).
 
+## Generation on Reactant
+
+Move the model to a Reactant device and pass the usual processor output to `generate`.
+The first call compiles the prefill and, when needed, a step for one new token.
+
+```julia
+using Metalhead, Flux, Reactant, HuggingFaceTokenizers
+
+device = reactant_device()
+model = create_model("HuggingFaceTB/SmolLM2-135M") |> device
+tok = create_processor("HuggingFaceTB/SmolLM2-135M")
+inputs = tok(["The capital of France is", "Hello"])
+tokens = generate(model, inputs; max_new_tokens = 16)
+```
+
+This works for dense Llama, Qwen2, Qwen3, Granite and Gemma 3 models. Qwen3.5 and
+mixtures of experts still need eager execution. The logits of the next token return
+to the host for sampling. Set `max_new_tokens` to fit the available memory, since the
+cache is allocated at prefill for the whole request. Metalhead rounds the prompt length
+and cache capacity up to powers of two to reuse compiled functions across requests.
+
+For a custom loop, compile the model with the cache as an argument. Here one compiled
+step processes two successive tokens after a prompt of three tokens.
+
+```julia
+using Metalhead.Transformers: KVCache
+
+cached(m, ids, cache) = first(m(ids; cache))
+cache = KVCache(model, 1, 16)
+ids = device([1, 2, 3])
+prefill = Reactant.@compile cached(model, ids, cache)
+step = Reactant.@compile cached(model, device([4]), cache)
+prefill(model, ids, cache)
+step(model, device([4]), cache)
+step(model, device([5]), cache)
+Array(cache.lengths)  # [5]
+```
+
+Each execution updates the same cache. If the compiled function returns the cache too,
+keep using just one handle to it. Reactant can reuse the buffers of a previous call.
+A compiled function can check shapes only.
+Use a right-padded mask only for the first call of an empty cache, and keep each
+sequence within its capacity. Call `empty!(cache)` before reusing it for new prompts.
+
 ## Inputs and outputs
 
 - `model(ids)` takes token indices of size `(seq_len, batch_size)`, or a vector for a single

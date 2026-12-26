@@ -24,11 +24,13 @@ Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
 HuggingFaceTokenizers = "a6888d44-1185-43bb-bd0f-7806f9976d18"
 ImageCore = "a09fc81d-aa75-5fe9-8630-4744c3626534"
+Reactant = "3c362404-f566-11ee-1572-e11a4b42c853"
 
 [extensions]
 MetalheadCUDAExt = "CUDA"
 MetalheadHuggingFaceTokenizersExt = "HuggingFaceTokenizers"
 MetalheadImageCoreExt = "ImageCore"
+MetalheadReactantExt = "Reactant"
 
 [compat]
 Artifacts = "1"
@@ -48,6 +50,7 @@ LazyArtifacts = "1"
 MLUtils = "0.4.9"
 NNlib = "0.9.62"
 Random = "1"
+Reactant = "0.2.324"
 SafeTensors = "1.2"
 Statistics = "1"
 julia = "1.10"

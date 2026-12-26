@@ -7,7 +7,11 @@ const CachedAttention = Union{LlamaAttention, Qwen3Attention, GraniteAttention}
 cacheable(::CausalLM) = false
 cacheable(m::CausalLM, inputs::NamedTuple) = cacheable(m) && isempty(inputs)
 function cacheable(m::Union{LlamaForCausalLM, GraniteForCausalLM})
-    return all(layer -> layer.self_attn isa CachedAttention, m.model.layers)
+    # `all` over layers containing traced arrays gives a traced Bool (Reactant.jl#4096).
+    for layer in m.model.layers
+        layer.self_attn isa CachedAttention || return false
+    end
+    return true
 end
 
 function check_cacheable(m::CausalLM)
@@ -25,9 +29,10 @@ The key-value cache of a causal language model for `batch_size` sequences of up 
 tokens each. With it, each step of a generation loop runs the model on the new tokens only,
 rather than on the whole sequence so far. It holds the keys and values of the tokens seen
 by each full-attention layer in buffers allocated at their full length, with the type and
-on the device of the model's weights. Keys are stored rotated, and `lengths` is a
-`Vector{Int}` on the host with the number of tokens of each sequence. Qwen3.5 also stores
-the recurrent state and the causal convolution tail of each linear-attention layer.
+on the device of the model's weights. Keys are stored rotated, and `lengths` holds the
+number of tokens of each sequence on the host, or on the device for Reactant. Qwen3.5
+also stores the recurrent state and the causal convolution tail of each linear-attention
+layer.
 
 Llama, Qwen2, Qwen3, Qwen3 MoE and the Granite models with full attention support caching.
 Gemma 3 keeps a window of keys and values in each sliding-window layer, with rotary
@@ -61,6 +66,12 @@ sequence writes its own. `max_len` bounds the first call too, padding included. 
 for inference: gradients do not flow through it. `empty!(cache)` makes it ready for new
 sequences.
 
+On a Reactant device, pass the cache as an argument to the function you compile.
+Each execution updates its buffers and lengths in place. The compiled function cannot
+check the values of the lengths or mask. Pass a right-padded mask only with an empty
+cache and make sure each step fits within `max_len`. [`generate`](@ref) handles this
+automatically.
+
 # Examples
 
 A greedy loop over a batch of two texts of different lengths (`tok` is a
@@ -79,17 +90,17 @@ for _ in 1:8
 end
 ```
 """
-struct KVCache{A <: AbstractArray, P, S}
+struct KVCache{A <: AbstractArray, P, S, L <: AbstractVector}
     keys::Vector{A}
     values::Vector{A}
-    lengths::Vector{Int}
+    lengths::L
     position_embeddings::P
     linear_states::S
     rope_deltas::Union{Nothing, Vector{Int}}
     max_len::Int
 end
 
-function KVCache(keys::Vector, values::Vector, lengths::Vector{Int}, positions,
+function KVCache(keys::Vector, values::Vector, lengths::AbstractVector, positions,
         max_len = size(first(keys), 3))
     return KVCache(keys, values, lengths, positions, nothing, nothing, max_len)
 end
@@ -98,7 +109,7 @@ function KVCache(model::CausalLM, batch_size::Integer, max_len::Integer)
     check_cacheable(model)
     batch_size >= 1 && max_len >= 1 || throw(ArgumentError(
         "`batch_size` ($batch_size) and `max_len` ($max_len) must be positive"))
-    return build_kv_cache(first(decoder(model)), batch_size, max_len)
+    return build_kv_cache(first(decoder(model)), Int(batch_size), Int(max_len))
 end
 
 cache_capacity(attention, max_len) = max_len
@@ -115,10 +126,15 @@ function kv_buffers(weight, attentions, batch_size, max_len)
 end
 
 function build_kv_cache(model::DecoderModel, batch_size, max_len)
-    weight = model.embed_tokens.weight
+    return build_kv_cache(model.embed_tokens.weight, model, batch_size, max_len)
+end
+
+function build_kv_cache(weight, model, batch_size, max_len)
     keys, values = kv_buffers(weight, (layer.self_attn for layer in model.layers),
         batch_size, max_len)
-    return KVCache(keys, values, zeros(Int, batch_size),
+    lengths = Flux.get_device_type(weight) <: Flux.ReactantDevice ?
+              fill!(similar(weight, Int, batch_size), 0) : zeros(Int, batch_size)
+    return KVCache(keys, values, lengths,
         rotary_tables(model.rotary_emb, weight, max_len), max_len)
 end
 
@@ -142,11 +158,15 @@ function cache_step_lengths(cache, input_ids, attention_mask)
         error("the cache is for $(length(cache.lengths)) sequences, the token indices have $batch_size")
     start = copy(cache.lengths)
     kv_lengths = kv_lengths_of(attention_mask, input_ids)
-    kv_lengths === nothing || all(iszero, start) ||
-        error("`attention_mask` only goes with the first call of an empty cache: later calls add the same number of tokens to every sequence")
-    maximum(start) + n <= cache.max_len ||
-        error("the cache holds $(cache.max_len) tokens per sequence: " *
-              "$(maximum(start)) cached and $n new ones don't fit")
+    if Flux.get_device_type(start) <: Flux.ReactantDevice
+        n <= cache.max_len || error("the cache holds $(cache.max_len) tokens per sequence")
+    else
+        kv_lengths === nothing || all(iszero, start) ||
+            error("`attention_mask` only goes with the first call of an empty cache: later calls add the same number of tokens to every sequence")
+        maximum(start) + n <= cache.max_len ||
+            error("the cache holds $(cache.max_len) tokens per sequence: " *
+                  "$(maximum(start)) cached and $n new ones don't fit")
+    end
     stop = start .+ something(kv_lengths, n)
     return start, stop, kv_lengths
 end
@@ -157,7 +177,15 @@ function cached_forward(m::DecoderModel, input_ids, attention_mask, cache::KVCac
         error("the cache has $(length(cache.keys)) layers, the model $(length(m.layers))")
     start, stop, kv_lengths = cache_step_lengths(cache, input_ids, attention_mask)
     x = input_embeddings(m, input_ids)
-    offset = allequal(start) ? first(start) : device_indices(x, start)
+    offset = if Flux.get_device_type(x) <: Flux.ReactantDevice
+        Flux.get_device_type(start) <: Flux.ReactantDevice ||
+            error("build the KVCache on the Reactant model before compiling")
+        # A mask unambiguously identifies a prefill. Otherwise even the first
+        # execution of a compiled step must read the current positions.
+        kv_lengths === nothing ? start : 0
+    else
+        allequal(start) ? first(start) : device_indices(x, start)
+    end
     x = cached_decode(m, x, cache, start, stop, kv_lengths, offset)
     cache.lengths .= stop
     return x, cache
@@ -264,9 +292,14 @@ these are the logits of the next token of each sequence of a batch padded on the
 whose last position is padding for the shorter ones.
 """
 function last_tokens(x::AbstractArray{<:Any, 3}, lengths::AbstractVector{<:Integer})
+    check_last_tokens(x, lengths)
+    return reduce(hcat, [x[:, l, b] for (b, l) in enumerate(lengths)])
+end
+
+function check_last_tokens(x, lengths)
     length(lengths) == size(x, 3) ||
         throw(DimensionMismatch("$(length(lengths)) lengths for $(size(x, 3)) sequences"))
     all(l -> 1 <= l <= size(x, 2), lengths) ||
         error("the lengths $lengths are not within the $(size(x, 2)) positions")
-    return reduce(hcat, [x[:, l, b] for (b, l) in enumerate(lengths)])
+    return nothing
 end

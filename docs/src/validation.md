@@ -222,6 +222,11 @@ model and inputs on the host. The relative error must be at most 1e-5 on the CPU
 1e-3 on the GPU. The text encoder checks include a single sequence and a batch with
 an all-padding column. The SAM 3 fixture includes box prompts.
 
+The cache checks run the same compiled step at several positions in a batch of unequal
+lengths and compare its logits with a full forward pass. Gemma 3 exercises both global
+and sliding-window attention. The tests also compare `generate` and `encode` with eager
+inference and check that calls with the same padded shapes reuse the compiled functions.
+
 Use right-padded attention masks. Eager calls check the padding order. A compiled
 forward checks the shape and computes lengths on the device, so validate the order
 before passing a mask to the compiled function.

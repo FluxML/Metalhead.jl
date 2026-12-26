@@ -301,6 +301,8 @@ end
 
 function build_kv_cache(m::Qwen3_5TextModel, batch_size, max_len)
     weight = m.embed_tokens.weight
+    Flux.get_device_type(weight) <: Flux.ReactantDevice &&
+        throw(ArgumentError("Qwen3.5's recurrent cache is not supported on Reactant"))
     attentions = (layer.self_attn for layer in m.layers if layer.self_attn !== nothing)
     keys, values = kv_buffers(weight, attentions, batch_size, max_len)
     T = eltype(weight)

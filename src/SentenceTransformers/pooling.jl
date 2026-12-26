@@ -94,7 +94,8 @@ function weighted_sum(x, weights, denominator)
     A = accumulation_type(x)
     w = to_device_of(x, reshape(weights, 1, size(weights)...), A)
     total = dropdims(sum(x .* w; dims = 2); dims = 2)
-    d = to_device_of(x, reshape(denominator.(max.(sum(weights; dims = 1), 1e-9)), 1, :), A)
+    counts = Float64.(sum(weights; dims = 1))
+    d = to_device_of(x, reshape(denominator.(max.(counts, 1e-9)), 1, :), A)
     y = total ./ d
     return eltype(y) == eltype(x) ? y : eltype(x).(y)
 end
