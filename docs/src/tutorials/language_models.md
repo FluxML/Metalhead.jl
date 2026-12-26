@@ -133,10 +133,11 @@ tokens too, and which `generate` applies to the tokens of each sequence only.
 ## [Key-value cache](@id kv_cache)
 
 A [`KVCache`](@ref Metalhead.Transformers.KVCache) keeps the keys and values of the tokens
-the model has seen, so that each step of a generation loop computes the new token only. It
-is allocated for a batch size and a maximum length, and `model(ids; cache)` returns the
-logits and the cache, which it updates in place. `generate` uses it, and so can your own
-loop; the loop above becomes:
+the model has seen, so that each step of a generation loop computes the new token only.
+For Qwen3.5 it also keeps the convolution tail and recurrent state of each linear-attention
+layer. The cache is allocated for a batch size and a maximum length, and `model(ids; cache)`
+returns the logits and the cache, which it updates in place. `generate` uses it, and so can
+your own loop:
 
 ```julia
 using Metalhead.Transformers: KVCache, last_tokens
@@ -167,10 +168,10 @@ logits, _ = model(reshape(next, 1, :); cache)     # one more token for each text
 
 A step can add several tokens, such as the chunks of a long prompt. The cache is for
 inference, not for gradients, and `empty!(cache)` makes it ready for new sequences. Llama,
-Qwen2, Qwen3, Qwen3 MoE and Granite have one; Gemma 3 and Qwen3.5 raise a "not supported yet"
-error, and their `generate` runs the model on the whole sequence at each step. Beam search
-and the other decoding strategies of transformers are left to your loop (see the
-[scope](@ref scope)).
+Qwen2, Qwen3, Qwen3 MoE, Granite models with full attention, Gemma 3 and Qwen3.5 support
+caching. Gemma 3 keeps only the last `sliding_window` tokens in the cache of its local
+attention layers. Qwen3.5 encodes images once at prefill. Beam search and the other
+decoding strategies of transformers are left to your loop (see the [scope](@ref scope)).
 
 ## Inputs and outputs
 

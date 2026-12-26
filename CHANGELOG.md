@@ -6,14 +6,34 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
 
 ## [0.10.1]
 
+### Added
+
+- Qwen3.5 generation uses `KVCache` for text and image prompts. It stores attention keys
+  and values, convolution tails and recurrent states, and each sequence's rotary position
+  offset so images are encoded once.
+- Gemma 3 generation uses `KVCache`, with full history for global attention layers and
+  bounded buffers for sliding-window layers.
+
+### Changed
+
+- Qwen3.5 and its variants use NNlib's causal convolution and gated delta rule for linear
+  attention. NNlib 0.9.62 is now the minimum version.
+- MoE routing, CLIP text pooling, SAM 3 prompt concatenation, Qwen3.5 image insertion and
+  sentence-transformers token pooling let NNlib check host indices before GPU transfer.
+- Reactant traces rotary tables for Z-Image, SAM 3 and Qwen3.5 vision in bulk, avoiding
+  compilation work per table entry.
+- A ViT with `pos_embed = "none"` used to accept any image size. It now needs
+  `dynamic_img_size = true` for other sizes, as in timm.
+
 ### Fixed
 
+- Reactant can trace the forward pass of Llama, Qwen3, Gemma 3, Granite and SigLIP on
+  unpadded inputs, and of the FLUX.2 transformer (#313).
+- Reactant can trace right-padded batches in CLIP and sentence-transformers, the BERT,
+  ModernBERT and XLM-RoBERTa text encoders, and SAM 3 with box prompts (#425, #426, #427).
 - ViT without `dynamic_img_size` and the MLP-Mixer family check the size of their input, as
   timm's `strict_img_size`, and throw an `ArgumentError` with the expected and the given size
   instead of a `DimensionMismatch`, or a wrong result for a transposed image (#404).
-
-- A ViT with `pos_embed = "none"` used to accept any image size. It now needs
-  `dynamic_img_size = true` for other sizes, as in timm.
 
 ## [0.10.0] - 2026-11-08
 

@@ -51,23 +51,3 @@ end
         end
     end
 end
-
-@testset "chunk masks" begin
-    for E in (Float16, BFloat16, Float32, Float64), C in (8, 64)
-        x = CuArray(zeros(E, 1))
-        causal = T.causal_log_mask(x, C)
-        @test causal isa CuArray{E}
-        @test Array(causal) == [j <= i ? zero(E) : E(-Inf) for j in 1:C, i in 1:C]
-        identity = T.identity_matrix(x, C)
-        @test identity isa CuArray{E}
-        @test Array(identity) == [E(i == j) for i in 1:C, j in 1:C]
-        for s in (1, 2, 4)
-            mask = T.block_mask(x, C, s)
-            @test mask isa CuArray{E}
-            expected = [E((i - 1) ÷ 2s == (j - 1) ÷ 2s &&
-                              iseven((i - 1) ÷ s) && isodd((j - 1) ÷ s))
-                        for i in 1:C, j in 1:C]
-            @test Array(mask) == expected
-        end
-    end
-end

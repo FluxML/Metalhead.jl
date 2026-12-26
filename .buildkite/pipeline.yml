@@ -27,3 +27,19 @@ steps:
         - with:
             julia: "nightly"
           soft_fail: true
+
+  - label: ":julia: Reactant CUDA - Julia 1"
+    plugins:
+      - JuliaCI/julia#v1:
+          version: "1"
+      - JuliaCI/julia-test#v1:
+          test_args: "--jobs=1 --verbose reactant"
+          coverage: false
+    agents:
+      queue: "cuda"
+    env:
+      METALHEAD_TEST_REACTANT: "true"
+      METALHEAD_REACTANT_BACKEND: "cuda"
+      JULIA_PKG_PRECOMPILE_AUTO: "0"
+    if: build.message !~ /\[skip tests\]/
+    timeout_in_minutes: 180

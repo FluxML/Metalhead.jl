@@ -340,6 +340,11 @@ normalization layers keep their parameters and statistics in `Float32` and norma
   promotes the output to `Float32`, and a Float64 literal (`1.702 .* x`) to Float64. Where
   the original computes in float32 for half-precision data (timm's position-embedding
   resampling), compute in `promote_type(eltype(x), Float32)` and convert the result back.
+- **Keep constants as whole arrays under Reactant.** For a host table `a`, let
+  `copyto!(similar(x, T, size(a)), a)` convert it in bulk, or use `to_device_of(x, a, T)`.
+  Casting on the host with `T.(a)` when `T = eltype(x)` can build an array of traced
+  scalars and make compilation scale with the table size. For device calculations,
+  start with `similar(x, ...)` and broadcast into it.
 - **Test** with `check_half_precision(name)` (`test/parity_setup.jl`): it converts a
   fixture to `Float16` and checks the eltypes of the norm parameters, of the other arrays
   and of the output, that no warning is logged, and the error against `Float32` (1e-2).

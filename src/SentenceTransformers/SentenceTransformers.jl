@@ -23,7 +23,8 @@ using ..Metalhead: ArchSpec, AbstractConfigFormat, ModelSource, register!, looku
                    load_tokenizer_or_defer, resolve_tokenizer, DeferredTokenizer,
                    encode_ids, pad_token_id, pad_ids, text_list, check_inputs, jsonvalue,
                    warn_unknown
-using ..Transformers: TRANSFORMERS, CausalLM, DecoderModel, decoder
+using ..Transformers: TRANSFORMERS, CausalLM, DecoderModel, decoder, host_or_traced,
+                      first_positions, to_device_of
 import ..Metalhead: architecture_of, instantiate, instantiate_processor
 
 include("config.jl")

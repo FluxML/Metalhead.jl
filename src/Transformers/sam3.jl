@@ -5,10 +5,6 @@
 # (see `sam3_video_model`): its tracker and the tracker of images (`Sam3TrackerModel`) are
 # not.
 
-# A constant built on the CPU, `a`, on the device of `x`, in its own eltype. A `BitArray`
-# is made dense first, which GPU arrays copy from without scalar indexing.
-device_array(x, a) = copyto!(similar(x, eltype(a), size(a)), convert(Array, a))
-
 @concrete struct Sam3MLP
     activation_fn
     fc1
@@ -45,8 +41,8 @@ end
 function key_padding_mask(x, mask)
     mask === nothing && return nothing
     return ChainRulesCore.ignore_derivatives() do
-        valid = Array(mask) .!= 0
-        device_array(x, reshape(valid, size(valid, 1), 1, 1, size(valid, 2)))
+        valid = mask .!= 0
+        to_device_of(x, reshape(valid, size(valid, 1), 1, 1, size(valid, 2)), Bool)
     end
 end
 
@@ -111,7 +107,7 @@ function vit_rotary_tables(rotary, grid, scale, x)
                   last(c) * freqs[k - length(freqs)]
                   for k in 1:(2 * length(freqs)), c in vec(columns)]
         T = promote_type(eltype(x), Float32)
-        return device_array(x, T.(cos.(angles))), device_array(x, T.(sin.(angles)))
+        return to_device_of(x, cos.(angles), T), to_device_of(x, sin.(angles), T)
     end
 end
 
@@ -230,7 +226,7 @@ function sine_features(m, x)
     F = m.num_position_features
     dim_t = ChainRulesCore.ignore_derivatives() do
         t = Float64(m.temperature) .^ (2 .* ((0:(F - 1)) .÷ 2) ./ F)
-        device_array(x, reshape(eltype(x).(t[1:2:end]), :, ntuple(_ -> 1, ndims(x))...))
+        to_device_of(x, reshape(t[1:2:end], :, ntuple(_ -> 1, ndims(x))...))
     end
     angles = reshape(x .* eltype(x)(m.scale), 1, size(x)...) ./ dim_t
     pairs = cat(reshape(sin.(angles), 1, size(angles)...),
@@ -246,14 +242,14 @@ function sine_position_embedding(m, x)
     return ChainRulesCore.ignore_derivatives() do
         w, h = size(x, 1), size(x, 2)
         T = eltype(x)
-        ys, xs = T.(1:h), T.(1:w)
-        if m.normalize
-            ys = ys ./ (ys[end] + T(1e-6)) .* T(m.scale)
-            xs = xs ./ (xs[end] + T(1e-6)) .* T(m.scale)
+        function coordinates(n)
+            p = similar(x, n)
+            p .= 1:n
+            return m.normalize ? p ./ (T(n) + T(1e-6)) .* T(m.scale) : p
         end
         unit = (; m.num_position_features, m.temperature, scale = 1)
-        pos_y = device_array(x, reshape(sine_features(unit, ys), :, 1, h))
-        pos_x = device_array(x, reshape(sine_features(unit, xs), :, w, 1))
+        pos_y = reshape(sine_features(unit, coordinates(h)), :, 1, h)
+        pos_x = reshape(sine_features(unit, coordinates(w)), :, w, 1)
         F = m.num_position_features
         pos = cat(repeat(pos_y, 1, w, 1), repeat(pos_x, 1, 1, h); dims = 1)  # (2F, W, H)
         reshape(permutedims(pos, (2, 3, 1)), w, h, 2F, 1)
@@ -323,45 +319,24 @@ end
 
 # Geometry encoder of the box prompts
 
-# torchvision's `roi_align(x, boxes, roi_size)` with its defaults (`spatial_scale = 1`,
-# `sampling_ratio = -1`, `aligned = false`) on the CPU, as a matrix (W * H, roi_size^2) of
-# each box (x1, y1, x2, y2) in the pixels of a W × H map, computed in `T`: the average of
-# the bilinear interpolations at a grid of `ceil(roi_side / roi_size)` points per bin and
-# side, that are zero more than a pixel outside the map.
-function roi_align_weights(box, w, h, roi, T)
-    x1, y1, x2, y2 = T.(box)
-    roi_w, roi_h = max(x2 - x1, one(T)), max(y2 - y1, one(T))
-    bin_w, bin_h = roi_w / roi, roi_h / roi
-    grid_w, grid_h = ceil(Int, roi_w / roi), ceil(Int, roi_h / roi)
-    count = T(max(grid_w * grid_h, 1))
-    weights = zeros(T, w * h, roi * roi)
-    for ph in 0:(roi - 1), pw in 0:(roi - 1), iy in 0:(grid_h - 1), ix in 0:(grid_w - 1)
-        y = y1 + ph * bin_h + (iy + T(0.5)) * bin_h / grid_h
-        x = x1 + pw * bin_w + (ix + T(0.5)) * bin_w / grid_w
-        (y < -1 || y > h || x < -1 || x > w) && continue
-        y, x = max(y, zero(T)), max(x, zero(T))
-        y_low, x_low = floor(Int, y), floor(Int, x)
-        if y_low >= h - 1
-            y_low = y_high = h - 1
-            y = T(y_low)
-        else
-            y_high = y_low + 1
-        end
-        if x_low >= w - 1
-            x_low = x_high = w - 1
-            x = T(x_low)
-        else
-            x_high = x_low + 1
-        end
-        ly, lx = y - y_low, x - x_low
-        hy, hx = 1 - ly, 1 - lx
-        r = pw + roi * ph + 1
-        for (xi, yi, wt) in ((x_low, y_low, hy * hx), (x_high, y_low, hy * lx),
-            (x_low, y_high, ly * hx), (x_high, y_high, ly * lx))
-            weights[xi + w * yi + 1, r] += wt / count
-        end
-    end
-    return weights
+# torchvision's `roi_align` with adaptive sampling and `aligned = false`. Bilinear
+# weights separate over the axes, so average the linear weights of each bin per axis.
+function roi_axis_weights(lo, hi, len, roi)
+    T = eltype(lo)
+    bin = max.(hi .- lo, one(T)) ./ roi
+    count = ceil.(bin)
+    pixel = 0:(len - 1)
+    start = lo .+ reshape(0:(roi - 1), 1, :) .* bin
+    # Each bin has one sample or a spacing greater than half a pixel. At most two
+    # samples on each side of a pixel can contribute, even for boxes outside the map.
+    left = floor.((pixel .- start) .* count ./ bin .- 0.5f0)
+    first = clamp.(left .- 1, zero(T), count .- 1)
+    i = first .+ reshape(0:3, 1, 1, :)  # (pixel, bin, sample, box, batch)
+    x = start .+ (i .+ 0.5f0) .* bin ./ count
+    valid = (i .< count) .& (x .>= -1) .& (x .<= len)
+    distance = abs.(pixel .- clamp.(x, zero(T), T(len - 1)))
+    weights = max.(1 .- distance, zero(T)) .* valid
+    return sum(weights; dims = 3) ./ count
 end
 
 # The features (roi_size, roi_size, channels, num_boxes * batch) of the boxes (4, num_boxes,
@@ -371,9 +346,12 @@ function roi_align(x, boxes, roi)
     n = size(boxes, 2)
     weights = ChainRulesCore.ignore_derivatives() do
         T = promote_type(eltype(x), Float32)
-        bs = Array(boxes)
-        ws = [roi_align_weights(view(bs, :, i, j), w, h, roi, T) for i in 1:n, j in 1:b]
-        device_array(x, eltype(x).(reshape(reduce(hcat, vec(ws)), w * h, :, b)))
+        bs = T.(host_or_traced(boxes))
+        side(i) = reshape(bs[i:i, :, :], 1, 1, 1, n, b)
+        wx = roi_axis_weights(side(1), side(3), w, roi)
+        wy = roi_axis_weights(side(2), side(4), h, roi)
+        ws = reshape(wx, w, 1, roi, 1, n, b) .* reshape(wy, 1, h, 1, roi, n, b)
+        to_device_of(x, reshape(ws, w * h, :, b))
     end
     y = NNlib.batched_mul(NNlib.batched_transpose(weights), reshape(x, w * h, c, b))
     y = permutedims(reshape(y, roi, roi, n, c, b), (1, 2, 4, 3, 5))
@@ -388,14 +366,17 @@ function concat_padded_sequences(seq1, mask1, seq2, mask2)
     d, n1, b = size(seq1)
     n2 = size(seq2, 2)
     index, mask = ChainRulesCore.ignore_derivatives() do
-        len1 = vec(sum(Array(mask1) .!= 0; dims = 1))
-        len2 = vec(sum(Array(mask2) .!= 0; dims = 1))
+        len1 = sum(host_or_traced(mask1) .!= 0; dims = 1)
+        len2 = sum(host_or_traced(mask2) .!= 0; dims = 1)
+        p = 1:(n1 + n2)
+        batch = (0:(b - 1))'
+        pos2 = p .- len1
         zero_index = n1 * b + n2 * b + 1
-        index = [len1[j] < p <= len1[j] + n2 ? n1 * b + (j - 1) * n2 + p - len1[j] :
-                 p <= n1 ? (j - 1) * n1 + p : zero_index
-                 for p in 1:(n1 + n2), j in 1:b]
-        mask = [p <= len1[j] + len2[j] for p in 1:(n1 + n2), j in 1:b]
-        device_indices(seq1, index), mask
+        index1 = ifelse.(p .<= n1, n1 .* batch .+ p, zero_index)
+        index2 = n1 * b .+ n2 .* batch .+ pos2
+        index = ifelse.((pos2 .> 0) .& (pos2 .<= n2), index2, index1)
+        mask = p .<= len1 .+ len2
+        return index, mask
     end
     padding = ChainRulesCore.ignore_derivatives(() -> fill!(similar(seq1, d, 1), 0))
     tokens = hcat(reshape(seq1, d, :), reshape(seq2, d, :), padding)
@@ -444,7 +425,7 @@ function encode_boxes(m::Sam3GeometryEncoder, boxes, labels, vision)
     n = size(boxes, 2)
     embeds = m.boxes_direct_project(boxes)
     pixels = ChainRulesCore.ignore_derivatives() do
-        box_cxcywh_to_xyxy(boxes) .* device_array(boxes, eltype(boxes)[w, h, w, h])
+        box_cxcywh_to_xyxy(boxes) .* to_device_of(boxes, [w, h, w, h])
     end
     sampled = roi_align(vision, pixels, m.roi_size)
     embeds = embeds .+ reshape(m.boxes_pool_project(sampled), d, n, b)
@@ -475,7 +456,7 @@ function (m::Sam3GeometryEncoder)(boxes, box_mask, box_labels, img_feats, img_po
         (2, 3, 1, 4))
     boxes = convert_like(m.boxes_direct_project.weight, boxes)
     labels = ChainRulesCore.ignore_derivatives() do
-        device_indices(vision, Array(box_labels))
+        device_indices(vision, host_or_traced(box_labels))
     end
     prompt = encode_boxes(m, boxes, labels, normalized)
     cls = repeat(reshape(m.cls_embed.weight, d, 1, 1), 1, 1, b)
@@ -606,7 +587,8 @@ function box_rpb_matrix(m::Sam3DetrDecoder, reference_boxes, (h, w))
     _, q, b = size(xyxy)
     T = eltype(xyxy)
     coords_h, coords_w = ChainRulesCore.ignore_derivatives() do
-        device_array(xyxy, T.(0:(h - 1)) ./ T(h)), device_array(xyxy, T.(0:(w - 1)) ./ T(w))
+        coordinates(n) = (similar(xyxy, n) .= T.(0:(n - 1)) ./ T(n))
+        coordinates(h), coordinates(w)
     end
     deltas_y = reshape(coords_h, 1, h, 1, 1) .- reshape(xyxy[[2, 4], :, :], 2, 1, q, b)
     deltas_x = reshape(coords_w, 1, w, 1, 1) .- reshape(xyxy[[1, 3], :, :], 2, 1, q, b)
@@ -682,7 +664,7 @@ Flux.@layer Sam3DotProductScoring
 function pool_text_features(x, text_mask)
     text_mask === nothing && return dropdims(sum(x; dims = 2); dims = 2) ./ size(x, 2)
     valid = ChainRulesCore.ignore_derivatives() do
-        device_array(x, eltype(x).(reshape(Array(text_mask) .!= 0, 1, size(x)[2:3]...)))
+        to_device_of(x, reshape(text_mask .!= 0, 1, size(x)[2:3]...))
     end
     count = max.(sum(valid; dims = 2), one(eltype(x)))
     return dropdims(sum(x .* valid; dims = 2) ./ count; dims = 2)
@@ -841,7 +823,7 @@ function sam3_prompt(m::Sam3Model, text_features, text_mask, fpn, fpn_pos, input
     n, b = size(input_boxes, 2), size(input_boxes, 3)
     labels, box_mask = ChainRulesCore.ignore_derivatives() do
         labels = input_boxes_labels === nothing ? ones(Int, n, b) :
-                 Array(input_boxes_labels)
+                 host_or_traced(input_boxes_labels)
         size(labels) == (n, b) ||
             error("`input_boxes_labels` has size $(size(labels)), the boxes $((n, b))")
         ifelse.(labels .== -10, 0, labels), labels .!= -10
@@ -854,7 +836,11 @@ function sam3_prompt(m::Sam3Model, text_features, text_mask, fpn, fpn_pos, input
                     repeat(text_mask, 1, size(features, 3))
     end
     text_mask = ChainRulesCore.ignore_derivatives() do
-        text_mask === nothing ? trues(size(text_features)[2:3]) : Array(text_mask) .!= 0
+        if text_mask === nothing
+            fill!(similar(geometry.attention_mask, size(text_features)[2:3]), true)
+        else
+            host_or_traced(text_mask) .!= 0
+        end
     end
     return cat(text_features, features; dims = 2), vcat(text_mask, geometry.attention_mask)
 end

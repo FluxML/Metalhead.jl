@@ -32,7 +32,7 @@ token ids of its `config.json` (of its `text_config` too) without one. A
 `generation_config.json` that asks for anything else, such as beam search
 (`num_beams > 1`), `no_repeat_ngram_size` or `suppress_tokens`, is an error.
 """
-struct GenerationConfig
+struct GenerationConfig{N}
     max_length::Union{Nothing, Int}
     max_new_tokens::Union{Nothing, Int}
     min_length::Int
@@ -44,7 +44,7 @@ struct GenerationConfig
     min_p::Union{Nothing, Float64}
     repetition_penalty::Float64
     bos_token_id::Union{Nothing, Int}
-    eos_token_id::Tuple{Vararg{Int}}
+    eos_token_id::NTuple{N, Int}
     pad_token_id::Union{Nothing, Int}
 end
 Functors.@leaf GenerationConfig
@@ -65,9 +65,10 @@ function GenerationConfig(c::GenerationConfig; kwargs...)
     end
     s = merge(NamedTuple{fieldnames(GenerationConfig)}(getfield.(Ref(c),
             fieldnames(GenerationConfig))), values(kwargs))
-    return GenerationConfig(s.max_length, s.max_new_tokens, s.min_length, s.min_new_tokens,
-        s.do_sample, s.temperature, s.top_k, s.top_p, s.min_p, s.repetition_penalty,
-        s.bos_token_id, token_ids(s.eos_token_id), s.pad_token_id)
+    eos = token_ids(s.eos_token_id)
+    return GenerationConfig{length(eos)}(s.max_length, s.max_new_tokens, s.min_length,
+        s.min_new_tokens, s.do_sample, s.temperature, s.top_k, s.top_p, s.min_p,
+        s.repetition_penalty, s.bos_token_id, eos, s.pad_token_id)
 end
 GenerationConfig(; kwargs...) = GenerationConfig(DEFAULT_GENERATION; kwargs...)
 const DEFAULT_GENERATION = GenerationConfig(values(GENERATION_DEFAULTS)...)
@@ -269,10 +270,10 @@ settings `kwargs` change them: `max_new_tokens`, `do_sample`, `temperature`, `to
 from `rng`. The other keyword arguments are the inputs of the model, such as the
 `pixel_values` of Qwen3.5.
 
-The models with a [`KVCache`](@ref Metalhead.Transformers.KVCache) run on the prompts, then
-on each new token alone; the others (Gemma 3 and Qwen3.5) on the whole sequences at each
-step. The logits processors and the sampler run on the device of the model; on a GPU, each
-step copies only the new tokens to the host.
+With a [`KVCache`](@ref Metalhead.Transformers.KVCache), the model runs on the prompts and
+then on each new token alone. Qwen3.5 encodes images once, during prefill. The logits
+processors and the sampler run on the device of the model. On a GPU, each step copies only
+the new tokens to the host.
 
 # Examples
 
@@ -315,8 +316,8 @@ function generate(m::CausalLM, input_ids::AbstractMatrix{<:Integer}; attention_m
     n = new_tokens(c, size(ids, 1))
     eos = collect(c.eos_token_id) .+ 1
     pad = something(c.pad_token_id, isempty(eos) ? 0 : first(eos) - 1) + 1
-    decode = cacheable(m) && isempty(model_inputs) ?
-             cached_decoding(m, ids, mask, size(ids, 1) + n - 1) :
+    decode = cacheable(m, model_inputs) ?
+             cached_decoding(m, ids, mask, size(ids, 1) + n - 1, model_inputs) :
              full_decoding(m, ids, lengths, pad, model_inputs)
     logits = decode(nothing)
     on_device(a) = copyto!(similar(logits, eltype(a), size(a)), a)
@@ -351,16 +352,17 @@ end
 # after each step `decode(next)`: with a key-value cache of up to `max_len` tokens, whose
 # buffers start at 256 tokens after the prompts and double when full (the `max_length` of
 # some checkpoints is that of their context, 131072 tokens for Llama 3.2),
-function cached_decoding(m, ids, mask, max_len)
+function cached_decoding(m, ids, mask, max_len, model_inputs = (;))
     weight = first(decoder(m)).embed_tokens.weight
     cache = KVCache(m, size(ids, 2), min(max_len, size(ids, 1) + 256))
     function decode(next)
         if next === nothing
             attention_mask = mask === nothing ? nothing : device_indices(weight, mask)
-            x, _ = forward_features(m, device_indices(weight, ids); attention_mask, cache)
+            x, _ = forward_features(m, device_indices(weight, ids); attention_mask, cache,
+                model_inputs...)
             return forward_head(m, last_tokens(x, cache.lengths))
         end
-        capacity = size(first(cache.keys), 3)
+        capacity = cache.max_len
         maximum(cache.lengths) < capacity ||
             (cache = grown(cache, m, min(max_len, 2 * capacity)))
         x, _ = forward_features(m, device_indices(weight, reshape(next, 1, :)); cache)
@@ -372,9 +374,12 @@ end
 # `cache` in buffers of `max_len` tokens
 function grown(cache::KVCache, m, max_len)
     new = KVCache(m, length(cache.lengths), max_len)
+    # A window buffer only grows before its first wrap, so its slot indices stay valid.
     for (a, b) in zip([new.keys; new.values], [cache.keys; cache.values])
         view(a, :, :, axes(b, 3), :) .= b
     end
+    cache.linear_states === nothing || copyto!(new.linear_states, cache.linear_states)
+    cache.rope_deltas === nothing || copyto!(new.rope_deltas, cache.rope_deltas)
     new.lengths .= cache.lengths
     return new
 end

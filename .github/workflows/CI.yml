@@ -51,6 +51,26 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
 
+  reactant:
+    name: Reactant CPU - Julia 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1'
+      - uses: julia-actions/cache@v3
+      - uses: julia-actions/julia-buildpkg@v1
+      - uses: julia-actions/julia-runtest@v1
+        env:
+          METALHEAD_TEST_REACTANT: 'true'
+          METALHEAD_REACTANT_BACKEND: cpu
+          JULIA_PKG_PRECOMPILE_AUTO: '0'
+        with:
+          test_args: '--jobs=1 --verbose reactant'
+          coverage: false
+
   docs:
     name: Documentation
     runs-on: ubuntu-latest

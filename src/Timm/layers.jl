@@ -538,10 +538,9 @@ end
 
 # The filter of `k` taps for `c` channels, with the eltype and on the device of `x`.
 function blur_filter(x, k, c)
-    T = eltype(x)
-    coeffs = T[binomial(k - 1, i) / T(2)^(k - 1) for i in 0:(k - 1)]
-    filt = repeat(reshape(coeffs * coeffs', k, k, 1, 1), 1, 1, 1, c)
-    return copyto!(similar(x, T, size(filt)), filt)
+    coeffs = [binomial(k - 1, i) / 2.0^(k - 1) for i in 0:(k - 1)]
+    filt = copyto!(similar(x, k, k), coeffs * coeffs')
+    return repeat(reshape(filt, k, k, 1, 1), 1, 1, 1, c)
 end
 ChainRulesCore.@non_differentiable blur_filter(::Any, ::Any, ::Any)
 

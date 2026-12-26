@@ -23,6 +23,14 @@ end
     end
 end
 
+@testset "adaptive ROI Align" begin
+    x = reshape([1.0, 2.0, 3.0], 3, 1, 1, 1)
+    boxes = reshape([-1.0 0.0; 0.0 0.0; 5.0 1.25; 1.0 1.0], 4, 2, 1)
+    # The first box samples 1, 1.5, 2.5, 3 and two zeros beyond the map.
+    y = Metalhead.Transformers.roi_align(x, boxes, 1)
+    @test vec(y) ≈ [8 / 6, 1.625]
+end
+
 @testset "gradient" begin
     for name in ["sam3_boxes", "sam3_options"]
         model = fixture_model(fixture(name); eltype = Float32)
