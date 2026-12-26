@@ -221,6 +221,19 @@ end
     end
 end
 
+# https://github.com/FluxML/Metalhead.jl/issues/404
+@testset "input size of a fixed-size model" begin
+    m = create_model("vit_tiny_patch16_224"; img_size = (16, 32), depth = 1)
+    @test size(m(rand(Float32, 32, 16, 3, 1))) == (1000, 1)
+    # a transposed image has the same number of patches, and used to run silently
+    @test_throws ArgumentError m(rand(Float32, 16, 32, 3, 1))
+    @test_throws "dynamic_img_size = true" m(rand(Float32, 48, 48, 3, 1))
+    @test_throws "width 32 and height 16" forward_intermediates(m, rand(Float32, 48, 48, 3, 1))
+    m = create_model("vit_tiny_patch16_224"; img_size = (16, 32), depth = 1,
+        dynamic_img_size = true)
+    @test size(m(rand(Float32, 48, 48, 3, 1))) == (1000, 1)
+end
+
 @testset "half precision" begin
     for name in ["vit_tiny", "vit_siglip"]
         @test check_half_precision(name)

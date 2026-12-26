@@ -22,6 +22,8 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
   sentence-transformers token pooling let NNlib check host indices before GPU transfer.
 - Reactant traces rotary tables for Z-Image, SAM 3 and Qwen3.5 vision in bulk, avoiding
   compilation work per table entry.
+- A ViT with `pos_embed = "none"` used to accept any image size. It now needs
+  `dynamic_img_size = true` for other sizes, as in timm.
 
 ### Fixed
 
@@ -29,6 +31,9 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
   unpadded inputs, and of the FLUX.2 transformer (#313).
 - Reactant can trace right-padded batches in CLIP and sentence-transformers, the BERT,
   ModernBERT and XLM-RoBERTa text encoders, and SAM 3 with box prompts (#425, #426, #427).
+- ViT without `dynamic_img_size` and the MLP-Mixer family check the size of their input, as
+  timm's `strict_img_size`, and throw an `ArgumentError` with the expected and the given size
+  instead of a `DimensionMismatch`, or a wrong result for a transposed image (#404).
 
 ## [0.10.0] - 2026-11-08
 
