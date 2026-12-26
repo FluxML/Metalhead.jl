@@ -116,6 +116,7 @@ end
             @test logits isa CUDA.CuArray && cache.lengths == lengths
             last = Array(last_tokens(logits, cache.lengths))
             outputs = [Array(first(model(GPU(step); cache))) for step in steps]
+            @test Array(last_tokens(logits, lengths)) == last
             for b in 1:2
                 sequence = [ids[1:lengths[b], b]; reduce(vcat, [s[:, b] for s in steps])]
                 ref = Array(model(GPU(sequence)))

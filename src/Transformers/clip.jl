@@ -116,10 +116,7 @@ end
 Flux.@layer CLIPEncoder
 
 function (m::CLIPEncoder)(x, kv_lengths = nothing; is_causal::Bool = false)
-    for layer in m.layers
-        x = layer(x, kv_lengths; is_causal)
-    end
-    return x
+    return run_blocks(m.layers, x, kv_lengths; is_causal)
 end
 
 """

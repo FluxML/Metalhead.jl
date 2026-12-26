@@ -1,11 +1,10 @@
 module MetalheadCUDAExt
 
-using Metalhead: Metalhead, Diffusers
-using Metalhead.Diffusers: NNlib
+using Metalhead: Metalhead, Flux, NNlib
 using CUDA: CUDA, CuArray
 using GPUArrays: GPUArrays
 
-function Diffusers.with_block_cache(f, x::CuArray)
+function Metalhead.with_block_cache(f, x::CuArray)
     # Both the backward pass and CUDA graphs can outlive a block's temporaries.
     (NNlib.within_gradient(x) || CUDA.is_capturing()) && return f(nothing)
     cache = GPUArrays.AllocCache()
@@ -16,22 +15,21 @@ function Diffusers.with_block_cache(f, x::CuArray)
     end
 end
 
-# Copy back into the transformer's private embeddings before the next block can
-# reuse the storage of the result.
-function Diffusers.run_block(cache::GPUArrays.AllocCache,
-        block::Diffusers.Flux2TransformerBlock, x, context, args...)
-    GPUArrays.@cached cache begin
-        c, y = block(x, context, args...)
-        copyto!(context, c)
-        copyto!(x, y)
-    end
-    return context, x
+function Metalhead.run_blocks(chain::Flux.Chain{<:AbstractVector}, x::CuArray)
+    return Metalhead.run_blocks(chain.layers, x)
 end
 
-function Diffusers.run_block(cache::GPUArrays.AllocCache,
-        block::Diffusers.Flux2SingleTransformerBlock, x, args...)
-    GPUArrays.@cached cache copyto!(x, block(x, args...))
-    return x
+function Metalhead.run_block(cache::GPUArrays.AllocCache, dest, block, args...; kwargs...)
+    return GPUArrays.@cached cache save_result(dest, block(args...; kwargs...))
+end
+
+save_result(dest::Tuple, result::Tuple) = map(save_result, dest, result)
+
+function save_result(dest, result)
+    if dest !== nothing && size(dest) == size(result) && eltype(dest) === eltype(result)
+        return copyto!(dest, result)
+    end
+    return GPUArrays.@uncached copy(result)
 end
 
 ## bs is `clipped_block_size`

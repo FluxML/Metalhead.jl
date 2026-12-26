@@ -20,6 +20,7 @@ using Functors: Functors
 using MLUtils: topk
 using JSON: JSON
 using Random: Random, AbstractRNG
+using ..Metalhead: with_block_cache, run_block, run_blocks
 using ..Metalhead: ArchSpec, AbstractConfigFormat, register!, declared_args
 using ..Metalhead: source_file_if_exists, warn_unknown, jsonvalue
 using ..Metalhead: init_layer, init_array, Checkpoint, load_state!, torch_params,

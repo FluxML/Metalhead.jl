@@ -285,10 +285,7 @@ function qwen3_5_decode(m::Qwen3_5TextModel, inputs_embeds, position_ids;
         attention_mask = nothing)
     x, position_embeddings, kv_lengths = decoder_inputs(m, inputs_embeds, position_ids,
         attention_mask)
-    for layer in m.layers
-        x = layer(x, position_embeddings, kv_lengths)
-    end
-    return m.norm(x)
+    return m.norm(run_blocks(m.layers, x, position_embeddings, kv_lengths))
 end
 
 # The inputs of the decoder layers: the hidden states, the rotary tables and the lengths of

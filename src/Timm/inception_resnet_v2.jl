@@ -188,9 +188,9 @@ end
 function forward_features(m::InceptionResNetV2, x)
     x = m.conv2d_2b(m.conv2d_2a(m.conv2d_1a(x)))
     x = m.conv2d_4a(m.conv2d_3b(m.maxpool_3a(x)))
-    x = m.repeat(m.mixed_5b(m.maxpool_5a(x)))
-    x = m.repeat_1(m.mixed_6a(x))
-    x = m.repeat_2(m.mixed_7a(x))
+    x = run_blocks(m.repeat, m.mixed_5b(m.maxpool_5a(x)))
+    x = run_blocks(m.repeat_1, m.mixed_6a(x))
+    x = run_blocks(m.repeat_2, m.mixed_7a(x))
     return m.conv2d_7b(m.block8(x))
 end
 
@@ -199,7 +199,7 @@ function forward_head(m::InceptionResNetV2, x; pre_logits::Bool = false)
     return pre_logits ? x : m.classif(x)
 end
 
-(m::InceptionResNetV2)(x) = forward_head(m, forward_features(m, x))
+(m::InceptionResNetV2)(x) = classify(m, x)
 
 function inception_resnet_v2_stages(m::InceptionResNetV2)
     return (Chain(m.conv2d_1a, m.conv2d_2a, m.conv2d_2b),

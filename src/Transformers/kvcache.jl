@@ -164,11 +164,15 @@ function cached_forward(m::DecoderModel, input_ids, attention_mask, cache::KVCac
 end
 
 function cached_decode(m::DecoderModel, x, cache, start, stop, kv_lengths, offset)
-    for (i, layer) in enumerate(m.layers)
-        layer_cache = LayerCache(cache.keys[i], cache.values[i], start, stop, offset)
-        x = layer(x, cache.position_embeddings, kv_lengths, layer_cache)
+    return with_block_cache(x) do scratch
+        h = x
+        for (i, layer) in enumerate(m.layers)
+            layer_cache = LayerCache(cache.keys[i], cache.values[i], start, stop, offset)
+            h = run_block(scratch, h, layer, h, cache.position_embeddings, kv_lengths,
+                layer_cache)
+        end
+        return m.norm(h)
     end
-    return m.norm(x)
 end
 
 # Use one copy when all sequences have the same valid range.

@@ -57,7 +57,7 @@ end
     mod = CUDA.zeros(Float32, 3 * size(x, 1), size(x, 3))
     @test_throws "interrupted" D.with_block_cache(x) do cache
         failed[] = cache
-        D.run_block(cache, block, x, mod, nothing)
+        D.run_block(cache, x, block, x, mod, nothing)
     end
     @test sizeof(failed[]) == 0
 

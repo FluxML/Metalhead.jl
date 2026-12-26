@@ -84,7 +84,7 @@ end
 
 _embed(m::VisionTransformer, x) = m.norm_pre(m.patch_drop(_pos_embed(m, m.patch_embed(x))))
 
-forward_features(m::VisionTransformer, x) = m.norm(m.blocks(_embed(m, x)))
+forward_features(m::VisionTransformer, x) = m.norm(run_blocks(m.blocks, _embed(m, x)))
 
 function _pool(m::VisionTransformer, x)
     np = m.num_prefix_tokens
@@ -104,7 +104,7 @@ function forward_head(m::VisionTransformer, x; pre_logits::Bool = false)
     return pre_logits ? x : m.head(x)
 end
 
-(m::VisionTransformer)(x) = forward_head(m, forward_features(m, x))
+(m::VisionTransformer)(x) = classify(m, x)
 
 function forward_intermediates(m::VisionTransformer, x; indices = nothing,
         return_prefix_tokens::Bool = false, norm::Bool = false, stop_early::Bool = false,

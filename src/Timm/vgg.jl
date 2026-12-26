@@ -116,7 +116,7 @@ forward_features(m::VGG, x) = m.features(x)
 function forward_head(m::VGG, x; pre_logits::Bool = false)
     return m.head(m.pre_logits(x); pre_logits)
 end
-(m::VGG)(x) = forward_head(m, forward_features(m, x))
+(m::VGG)(x) = classify(m, x)
 
 function vgg_stage_ends(m::VGG)
     return [findall(l -> l isa MaxPool, m.features.layers) .- 1; length(m.features)]
