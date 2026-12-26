@@ -22,12 +22,13 @@ Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 
 [weakdeps]
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
+GPUArrays = "0c68f7d7-f131-5f86-a1c3-88cf8149b2d7"
 HuggingFaceTokenizers = "a6888d44-1185-43bb-bd0f-7806f9976d18"
 ImageCore = "a09fc81d-aa75-5fe9-8630-4744c3626534"
 Reactant = "3c362404-f566-11ee-1572-e11a4b42c853"
 
 [extensions]
-MetalheadCUDAExt = "CUDA"
+MetalheadCUDAExt = ["CUDA", "GPUArrays"]
 MetalheadHuggingFaceTokenizersExt = "HuggingFaceTokenizers"
 MetalheadImageCoreExt = "ImageCore"
 MetalheadReactantExt = "Reactant"
@@ -41,6 +42,7 @@ ConcreteStructs = "0.2"
 Downloads = "1"
 Flux = "0.16.14"
 Functors = "0.5"
+GPUArrays = "11.2.1, 12.1, 13"
 HuggingFaceApi = "0.2"
 HuggingFaceTokenizers = "0.1"
 ImageCore = "0.10"

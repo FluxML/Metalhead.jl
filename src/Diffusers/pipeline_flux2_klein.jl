@@ -343,26 +343,31 @@ function (p::Flux2KleinPipeline)(prompt_embeds::AbstractArray{<:Real, 3};
         hcat(latent_ids(shape[1], shape[2]), ref_ids)
     end
     # the reference tokens follow those of the image, and their flows are dropped
-    function flow(x, embeds, timestep)
+    function flow(cache, x, embeds, timestep)
         input = ref_tokens === nothing ? x : cat(x, ref_tokens; dims = 2)
-        v = p.transformer(input, embeds, timestep, img_ids, text_ids(size(embeds, 2)))
+        v = flux2_forward(cache, p.transformer, input, embeds, timestep, img_ids,
+            text_ids(size(embeds, 2)))
         return ref_tokens === nothing ? v : v[:, 1:n, :]
     end
     sigmas = something(sigmas, range(1, 1 / num_inference_steps; length = num_inference_steps))
     mu = compute_empirical_mu(n, num_inference_steps)
     timesteps, sigmas = set_timesteps(p.scheduler, num_inference_steps; sigmas, mu)
-    for (i, t) in enumerate(timesteps)
-        timestep = fill(T(t), b) ./ T(1000)
-        v = flow(x, prompt_embeds, timestep)
-        if guided
-            v_neg = flow(x, negative_prompt_embeds, timestep)
-            v = v_neg .+ T(guidance_scale) .* (v .- v_neg)
+    denoised = with_block_cache(x) do cache
+        sample = x
+        for (i, t) in enumerate(timesteps)
+            timestep = fill(T(t), b) ./ T(1000)
+            v = flow(cache, sample, prompt_embeds, timestep)
+            if guided
+                v_neg = flow(cache, sample, negative_prompt_embeds, timestep)
+                v = v_neg .+ T(guidance_scale) .* (v .- v_neg)
+            end
+            sample = step(p.scheduler, v, sigmas[i], sigmas[i + 1], sample)
         end
-        x = step(p.scheduler, v, sigmas[i], sigmas[i + 1], x)
+        return sample
     end
     # Float32 under `bf16`, which keeps the statistics of a BatchNorm
     mean, std = latent_stats(p.vae)
-    z = convert_like(x, unpack_latents(x, shape[1], shape[2]) .* std .+ mean)
+    z = convert_like(denoised, unpack_latents(denoised, shape[1], shape[2]) .* std .+ mean)
     z = unpatchify_latents(z)
     output_type === :latent && return z
     return clamp.(decode(p.vae, z) ./ 2 .+ T(0.5), 0, 1)

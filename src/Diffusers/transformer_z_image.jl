@@ -304,18 +304,12 @@ function (m::ZImageTransformer2DModel)(x, t, cap_feats; patch_size::Integer = 2,
     kv_c, kv_u = ChainRulesCore.ignore_derivatives() do
         return uniform ? (nothing, nothing) : (cap_lens, nx .+ cap_lens)
     end
-    for layer in m.noise_refiner
-        hx = layer(hx, nothing, rot_x, adaln)
-    end
-    for layer in m.context_refiner
-        hc = layer(hc, kv_c, rot_c)
-    end
+    hx = run_blocks(m.noise_refiner, hx, nothing, rot_x, adaln)
+    hc = run_blocks(m.context_refiner, hc, kv_c, rot_c)
     h = uniform ? cat(hx, hc; dims = 2) :
         cat([hcat(hx[:, :, i], caption_tokens(hc[:, 1:p, i], m.cap_pad_token, p, pmax))
              for (i, p) in enumerate(cap_lens)]...; dims = 3)
-    for layer in m.layers
-        h = layer(h, kv_u, rot_u, adaln)
-    end
+    h = run_blocks(m.layers, h, kv_u, rot_u, adaln)
     y = m.all_final_layer[key](h, adaln)
     out = z_image_unpatchify(y[:, 1:n, :], grid, patch_size, f_patch_size, size(images, 4))
     return ndims(x) == 4 ? reshape(out, size(x)) : out

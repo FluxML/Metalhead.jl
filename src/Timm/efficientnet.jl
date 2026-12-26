@@ -65,7 +65,8 @@ function efficientnet(; block_args, num_classes = 1000, num_features = 1280, in_
 end
 
 function forward_features(m::EfficientNet, x)
-    return m.bn2(m.conv_head(m.blocks(m.bn1(m.conv_stem(x)))))
+    x = run_stages(m.blocks.layers, m.bn1(m.conv_stem(x)))
+    return m.bn2(m.conv_head(x))
 end
 
 function forward_head(m::EfficientNet, x; pre_logits::Bool = false)
@@ -73,7 +74,7 @@ function forward_head(m::EfficientNet, x; pre_logits::Bool = false)
     return pre_logits ? x : m.classifier(x)
 end
 
-(m::EfficientNet)(x) = forward_head(m, forward_features(m, x))
+(m::EfficientNet)(x) = classify(m, x)
 
 feature_info(m::EfficientNet) = efficientnet_feature_info(m)
 function forward_intermediates(m::EfficientNet, x; kwargs...)

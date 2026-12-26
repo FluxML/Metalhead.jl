@@ -203,7 +203,7 @@ function forward_head(m::InceptionV4, x; pre_logits::Bool = false)
     return pre_logits ? x : m.last_linear(x)
 end
 
-(m::InceptionV4)(x) = forward_head(m, forward_features(m, x))
+(m::InceptionV4)(x) = classify(m, x)
 
 # The `features` entries ending a stage (timm's `feature_info`), and their strides.
 const INCEPTION_V4_STAGE_ENDS = (3, 4, 10, 18, 22)

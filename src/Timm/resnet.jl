@@ -217,7 +217,7 @@ end
 
 function forward_features(m::ResNet, x)
     x = m.maxpool(m.act1(m.bn1(m.conv1(x))))
-    return m.layer4(m.layer3(m.layer2(m.layer1(x))))
+    return run_stages((m.layer1, m.layer2, m.layer3, m.layer4), x)
 end
 
 function forward_head(m::ResNet, x; pre_logits::Bool = false)
@@ -225,7 +225,7 @@ function forward_head(m::ResNet, x; pre_logits::Bool = false)
     return pre_logits ? x : m.fc(x)
 end
 
-(m::ResNet)(x) = forward_head(m, forward_features(m, x))
+(m::ResNet)(x) = classify(m, x)
 
 # The stem and the four stages; `norm` is accepted for timm's signature but there is no norm.
 function forward_intermediates(m::ResNet, x; indices = nothing, norm::Bool = false,

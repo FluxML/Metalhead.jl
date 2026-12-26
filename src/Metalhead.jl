@@ -16,6 +16,7 @@ using JLD2
 using Artifacts, LazyArtifacts
 using Statistics
 using MLUtils
+using NNlib: NNlib
 using Random
 
 import Functors
@@ -39,6 +40,7 @@ include("hub/api.jl")
 include("hub/images.jl")
 include("hub/processors.jl")
 include("hub/tokenizers.jl")
+include("hub/blocks.jl")
 
 include("Timm/Timm.jl")
 include("Transformers/Transformers.jl")

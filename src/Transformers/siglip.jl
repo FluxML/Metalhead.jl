@@ -99,10 +99,7 @@ end
 Flux.@layer SiglipEncoder
 
 function (m::SiglipEncoder)(x, kv_lengths)
-    for layer in m.layers
-        x = layer(x, kv_lengths)
-    end
-    return x
+    return run_blocks(m.layers, x, kv_lengths)
 end
 
 """

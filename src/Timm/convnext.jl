@@ -62,7 +62,7 @@ function convnext_stage(
     return ConvNeXtStage(downsample, Chain(blocks))
 end
 
-(m::ConvNeXtStage)(x) = m.blocks(m.downsample(x))
+(m::ConvNeXtStage)(x) = run_blocks(m.blocks, m.downsample(x))
 
 @concrete struct ConvNeXt
     stem
@@ -120,7 +120,7 @@ end
 
 forward_features(m::ConvNeXt, x) = m.norm_pre(m.stages(m.stem(x)))
 forward_head(m::ConvNeXt, x; pre_logits::Bool = false) = m.head(x; pre_logits)
-(m::ConvNeXt)(x) = forward_head(m, forward_features(m, x))
+(m::ConvNeXt)(x) = classify(m, x)
 
 # The four stages; `norm` applies `norm_pre` to the last one.
 function forward_intermediates(m::ConvNeXt, x; indices = nothing, norm::Bool = false,
