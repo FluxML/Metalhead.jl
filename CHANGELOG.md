@@ -12,6 +12,9 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
   timm's `strict_img_size`, and throw an `ArgumentError` with the expected and the given size
   instead of a `DimensionMismatch`, or a wrong result for a transposed image (#404).
 
+- A ViT with `pos_embed = "none"` used to accept any image size. It now needs
+  `dynamic_img_size = true` for other sizes, as in timm.
+
 ## [0.10.0] - 2026-11-08
 
 Breaking: Flux 0.16.14, NNlib 0.9.57 and MLUtils 0.4.9 are now the minimum versions, and the
