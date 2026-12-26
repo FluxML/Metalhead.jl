@@ -140,4 +140,5 @@ persistent Julia session and `include` `test/parity.jl` (`includet` with Revise;
   the porting API, the fields of model structs. A new user-facing name gets a docstring, an
   `@docs` entry and its `public` declaration; `test/hub/public.jl` and the docs build
   (`checkdocs = :public`) check them.
-- Record user-visible changes under `[Unreleased]` in `CHANGELOG.md`.
+- Routine pull requests should omit changelog edits. Record user-visible changes in
+  `CHANGELOG.md` when preparing a release.
