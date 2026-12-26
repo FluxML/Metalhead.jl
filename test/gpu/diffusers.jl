@@ -2,7 +2,7 @@ using Metalhead, Test
 include("../gpu_setup.jl")
 using .GPUSetup
 using Flux: BFloat16
-using CUDA: CuArray
+using CUDA: CUDA, CuArray
 
 const D = Metalhead.Diffusers
 
@@ -19,6 +19,56 @@ end
         r = check_pipeline_fixture(fixture(name); eltype = Float32, device = GPU)
         for err in r
             @test err <= GPU_RTOL
+        end
+    end
+end
+
+@testset "FLUX.2 block cache" begin
+    name = "transformer_flux2_tiny"
+    model = GPU(fixture_model(fixture(name); eltype = Float32))
+    args = Tuple(first(gpu_inputs(name)))
+    x, context, t, img, txt = args
+    original = map(Array, args)
+    other = (-x, context, t, img, txt)
+    short = (x[:, 1:6, :], context, t, img[:, 1:6, :], txt)
+    uncached(inputs) = D.flux2_forward(nothing, model, inputs...)
+    ref, other_ref = uncached(args), uncached(other)
+    y = model(args...)
+    @test model(other...) == other_ref
+    @test y == ref
+    @test map(Array, args) == original
+
+    cache = D.with_block_cache(x) do cache
+        first_output = D.flux2_forward(cache, model, args...)
+        bytes = sizeof(cache)
+        @test bytes > 0
+        task = Threads.@spawn model(other...)
+        @test D.flux2_forward(cache, model, other...) == other_ref
+        @test sizeof(cache) == bytes
+        @test D.flux2_forward(cache, model, short...) == uncached(short)
+        @test fetch(task) ≈ other_ref
+        @test first_output == ref
+        return cache
+    end
+    @test sizeof(cache) == 0
+
+    failed = Ref{Any}()
+    block = D.Flux2SingleTransformerBlock(identity, (x, rotary) -> error("interrupted"))
+    mod = CUDA.zeros(Float32, 3 * size(x, 1), size(x, 3))
+    @test_throws "interrupted" D.with_block_cache(x) do cache
+        failed[] = cache
+        D.run_block(cache, block, x, mod, nothing)
+    end
+    @test sizeof(failed[]) == 0
+
+    D.with_block_cache(x) do cache
+        for dev in CUDA.devices()
+            task = Threads.@spawn CUDA.device!(dev) do
+                CUDA.stream!(CUDA.CuStream()) do
+                    D.with_block_cache(identity, CUDA.zeros(Float32, 1))
+                end
+            end
+            @test fetch(task) !== cache
         end
     end
 end

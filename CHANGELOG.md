@@ -19,6 +19,8 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
 
 ### Changed
 
+- FLUX.2 reuses temporary CUDA buffers across transformer blocks and denoising steps
+  to reduce peak GPU memory during inference (#418).
 - Qwen3.5 and its variants use NNlib's causal convolution and gated delta rule for linear
   attention. NNlib 0.9.62 is now the minimum version.
 - MoE routing, CLIP text pooling, SAM 3 prompt concatenation, Qwen3.5 image insertion and
