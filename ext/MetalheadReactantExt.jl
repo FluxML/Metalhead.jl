@@ -25,7 +25,11 @@ function write_rows!(c, k, v, rows)
 end
 
 function Transformers.store!(c::TracedCache, k, v)
-    return write_rows!(c, k, v, (1:size(k, 3)) .+ reshape(c.start, 1, :))
+    capacity, b = size(c.keys, 3), size(c.keys, 4)
+    rows = (1:size(k, 3)) .+ reshape(c.start, 1, :)
+    # Rows past the capacity would fall in the next sequence. XLA drops the updates
+    # past the end of the flattened buffer.
+    return write_rows!(c, k, v, ifelse.(rows .> capacity, capacity * b + 1, rows))
 end
 
 function read_rows(x, rows)
@@ -78,15 +82,15 @@ function Transformers.last_tokens(x::AbstractArray{<:Any, 3},
     return NNlib.gather(reshape(x, d, :), lengths .+ n .* (0:(b - 1)))
 end
 
-# The cache's length vector owns the executable when called outside a trace.
-gather_last(lengths, x) = last_tokens(x, lengths)
+# The program depends on no model: it owns itself, and all the caches share it.
+gather_last(::Nothing, x, lengths) = last_tokens(x, lengths)
 function Transformers.last_tokens(x::AbstractArray{<:Any, 3},
         lengths::Reactant.AbstractConcreteArray{<:Integer, 1})
     host = Array(lengths)
     Flux.get_device_type(x) <: Flux.ReactantDevice || return last_tokens(x, host)
     Transformers.check_last_tokens(x, host)
-    f = compiled(gather_last, lengths, lengths, x)
-    return f(lengths, x)
+    f = compiled(gather_last, gather_last, nothing, x, lengths)
+    return f(nothing, x, lengths)
 end
 
 # These fixed inference calls take independent buffers. Weights and KV state
@@ -106,7 +110,7 @@ end
 shape(x::AbstractArray) = size(x)
 shape(x::NamedTuple) = map(shape, x)
 shape(n::Int) = n
-shape(c::KVCache) = c.max_len
+shape(c::KVCache) = (length(c.lengths), c.max_len)
 
 function compiled(f, owner, m, args...)
     key = (f, typeof(m), model_signature(m), typeof(args), map(shape, args),
@@ -124,6 +128,12 @@ function compiled(f, owner, m, args...)
         push!(COMPILE_CACHE, (; owner = WeakRef(owner), key, executable))
         return executable
     end
+end
+
+# Mixtures of experts group the tokens by expert on the host (#432).
+function Transformers.expert_groups(::Reactant.AnyTracedRArray, num_experts)
+    throw(ArgumentError("mixtures of experts are not supported on Reactant: " *
+                        "run the model on the CPU or CUDA"))
 end
 
 # Construct the buffers and rotary tables in one program when the caller
@@ -168,25 +178,37 @@ function step(m, ids, cache)
     return logits(m, dropdims(x; dims = 2))
 end
 
+grow(m, cache, capacity) = Transformers.grown(cache, m, capacity)
+
+# The cache has room for `headroom` tokens after the prompts, then grows when full: the
+# `max_length` of some checkpoints is that of their context. Each capacity compiles a new
+# step, so it grows by 4 rather than by 2 as in eager execution.
 function Transformers.decoding(weight::Reactant.AbstractConcreteArray, m, ids, mask,
-        lengths, pad, max_len, model_inputs)
+        lengths, pad, max_len, model_inputs; headroom = 256)
     isempty(model_inputs) ||
         throw(ArgumentError("Reactant generation takes text prompts only"))
     all(>(0), lengths) || throw(ArgumentError("each prompt must have at least one token"))
     device = Flux.get_device(weight)
     n, b = size(ids)
-    capacity = nextpow(2, max_len)
+    len = nextpow(2, n)
+    capacity = nextpow(2, min(max_len, len + headroom))
+    used = maximum(lengths)
     cache = nothing
     step! = nothing
     function decode(next)
         if next === nothing
-            len = nextpow(2, n)
             input = device(padded(ids, len, b, 1))
             attention_mask = device(Int.((1:len) .<= reshape(lengths, 1, :)))
             f = compiled(prefill, weight, m, input, attention_mask, capacity)
             logits, cache = f(m, input, attention_mask, capacity)
             return Array(logits)
         end
+        if used == capacity
+            capacity = min(4 * capacity, nextpow(2, max_len))
+            cache = compiled(grow, weight, m, cache, capacity)(m, cache, capacity)
+            step! = nothing
+        end
+        used += 1
         input = device(reshape(next, 1, :))
         step! === nothing && (step! = compiled(step, weight, m, input, cache))
         return Array(step!(m, input, cache))

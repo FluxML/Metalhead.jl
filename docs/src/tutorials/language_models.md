@@ -190,9 +190,10 @@ tokens = generate(model, inputs; max_new_tokens = 16)
 
 This works for dense Llama, Qwen2, Qwen3, Granite and Gemma 3 models. Qwen3.5 and
 mixtures of experts still need eager execution. The logits of the next token return
-to the host for sampling. Set `max_new_tokens` to fit the available memory, since the
-cache is allocated at prefill for the whole request. Metalhead rounds the prompt length
-and cache capacity up to powers of two to reuse compiled functions across requests.
+to the host for sampling. The cache starts with room for 256 tokens after the prompt, or
+for `max_new_tokens` if fewer, and grows when full. Each growth compiles a new step.
+Metalhead rounds the prompt length and cache capacity up to powers of two to reuse
+compiled functions across requests.
 
 For a custom loop, compile the model with the cache as an argument. Here one compiled
 step processes two successive tokens after a prompt of three tokens.
@@ -213,9 +214,10 @@ Array(cache.lengths)  # [5]
 
 Each execution updates the same cache. If the compiled function returns the cache too,
 keep using just one handle to it. Reactant can reuse the buffers of a previous call.
-A compiled function can check shapes only.
-Use a right-padded mask only for the first call of an empty cache, and keep each
-sequence within its capacity. Call `empty!(cache)` before reusing it for new prompts.
+A compiled function can check shapes only. A call with a right-padded mask starts new
+sequences. Without a mask, call `empty!(cache)` before reusing the cache for new prompts.
+Keep each sequence within its capacity: tokens past it are not stored, and `cache.lengths`
+goes above `cache.max_len`.
 
 ## Inputs and outputs
 

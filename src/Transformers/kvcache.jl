@@ -68,9 +68,10 @@ sequences.
 
 On a Reactant device, pass the cache as an argument to the function you compile.
 Each execution updates its buffers and lengths in place. The compiled function cannot
-check the values of the lengths or mask. Pass a right-padded mask only with an empty
-cache and make sure each step fits within `max_len`. [`generate`](@ref) handles this
-automatically.
+check the values of the lengths or mask. A call with a mask, which must pad on the right,
+starts new sequences, as after `empty!(cache)`. Make sure each step fits within `max_len`:
+the tokens past it are not stored, and the `lengths` above `max_len` tell which sequences
+overflowed. [`generate`](@ref) handles this automatically.
 
 # Examples
 
@@ -160,6 +161,8 @@ function cache_step_lengths(cache, input_ids, attention_mask)
     kv_lengths = kv_lengths_of(attention_mask, input_ids)
     if Flux.get_device_type(start) <: Flux.ReactantDevice
         n <= cache.max_len || error("the cache holds $(cache.max_len) tokens per sequence")
+        # The prefill of a cache that a compiled call cannot check to be empty
+        kv_lengths === nothing || fill!(start, 0)
     else
         kv_lengths === nothing || all(iszero, start) ||
             error("`attention_mask` only goes with the first call of an empty cache: later calls add the same number of tokens to every sequence")

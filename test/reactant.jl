@@ -132,9 +132,10 @@ end
 cached_logits(m, ids, cache) = first(m(ids; cache))
 cached_forward(m, ids, cache) = m(ids; cache)
 
-function executables(weight)
-    ext = Base.get_extension(Metalhead, :MetalheadReactantExt)
-    return [e.executable for e in ext.COMPILE_CACHE if e.owner.value === weight]
+const EXT = Base.get_extension(Metalhead, :MetalheadReactantExt)
+
+function executables(owner)
+    return [e.executable for e in EXT.COMPILE_CACHE if e.owner.value === owner]
 end
 
 Reactant.with_config(; dot_general_precision = Reactant.PrecisionConfig.HIGHEST) do
@@ -159,6 +160,20 @@ Reactant.with_config(; dot_general_precision = Reactant.PrecisionConfig.HIGHEST)
             @test Array(cache.lengths) == [i, i - 3]
             @test relerr(dropdims(Array(y); dims = 2), last_tokens(ref, [i, i - 3])) <= RTOL
         end
+
+        # The first sequence overflows, without touching the second.
+        y = step(m, DEVICE([1 ids[7, 2]]), cache)
+        @test Array(cache.lengths) == [10, 7]
+        @test relerr(Array(y)[:, 1, 2], ref[:, 7, 2]) <= RTOL
+
+        # A mask starts new sequences, also in a cache that is not empty.
+        y = prefill(m, inputs, cache)
+        @test Array(cache.lengths) == [5, 2]
+        @test output_error(last_tokens(y, DEVICE([5, 2])), last_tokens(ref, [5, 2])) <= RTOL
+        @test length(executables(EXT.gather_last)) == 1
+        y = step(m, DEVICE([ids[6, 1] ids[3, 2]]), cache)
+        @test relerr(dropdims(Array(y); dims = 2), last_tokens(ref, [6, 3])) <= RTOL
+
         empty!(cache)
         @test Array(cache.lengths) == [0, 0]
         chunk = DEVICE(ids[1:3, :])
@@ -167,6 +182,16 @@ Reactant.with_config(; dot_general_precision = Reactant.PrecisionConfig.HIGHEST)
             y, cache = run(m, DEVICE(ids[rows, :]), cache)
             @test Array(cache.lengths) == fill(last(rows), 2)
             @test output_error(y, ref[:, rows, :]) <= RTOL
+        end
+
+        # The window buffer grows too, from two tokens to three.
+        prompt, lengths = ids[1:2, :], [2, 1]
+        decode = Metalhead.Transformers.decoding(m.model.embed_tokens.weight, m, prompt,
+            nothing, lengths, 1, 8, (;); headroom = 0)
+        @test relerr(decode(nothing), last_tokens(ref, lengths)) <= RTOL
+        for i in 1:6
+            y = decode([ids[2 + i, 1], ids[1 + i, 2]])
+            @test relerr(y, last_tokens(ref, lengths .+ i)) <= RTOL
         end
     end
 
@@ -185,6 +210,9 @@ Reactant.with_config(; dot_general_precision = Reactant.PrecisionConfig.HIGHEST)
         @test executables(weight) == compiled
         @test_throws "pad on the right" generate(m, inputs;
             attention_mask = reverse(inputs.attention_mask; dims = 1))
+
+        moe = DEVICE(fixture_model(fixture("qwen3_moe_tiny"); eltype = Float32))
+        @test_throws "mixtures of experts" generate(moe, ids; settings...)
     end
 
     @testset "encode" begin
@@ -212,5 +240,10 @@ Reactant.with_config(; dot_general_precision = Reactant.PrecisionConfig.HIGHEST)
         @test relerr(encode_document(m, texts; settings...),
             encode_document(host, texts; settings...)) <= RTOL
         @test length(executables(weight)) == 2
+        # Fewer texts than `batch_size` round up to a power of two.
+        for list in (texts, [texts; "4 5"])
+            @test relerr(ST.encode(m, list), ST.encode(host, list)) <= RTOL
+        end
+        @test length(executables(weight)) == 3
     end
 end

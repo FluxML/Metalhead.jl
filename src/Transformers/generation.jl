@@ -275,10 +275,10 @@ then on each new token alone. Qwen3.5 encodes images once, during prefill. The l
 processors and the sampler run on the device of the model with eager execution.
 
 On a Reactant device, `generate` compiles the prompt and a single-token step for dense
-Llama, Qwen2, Qwen3, Granite and Gemma 3 models. It preallocates the cache for the whole
-request. Prompt length and cache capacity round up to powers of two so calls with similar
-lengths can reuse the compiled functions. Only the next-token logits go back to the host
-for logit processing and sampling.
+Llama, Qwen2, Qwen3, Granite and Gemma 3 models. The cache starts with room for 256 tokens
+after the prompt and grows when full, which compiles a new step. Prompt length and cache
+capacity round up to powers of two so calls with similar lengths can reuse the compiled
+functions. Only the next-token logits go back to the host for logit processing and sampling.
 
 # Examples
 
