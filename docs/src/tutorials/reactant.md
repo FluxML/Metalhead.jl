@@ -18,32 +18,8 @@ using Pkg
 Pkg.add(["Metalhead", "Flux", "Reactant", "FileIO", "ImageIO", "ImageCore", "HuggingFaceTokenizers"])
 ```
 
-The text examples use Reactant 0.2.324 or later and Metalhead support added after 0.10.0.
-If you have Metalhead 0.10.0, install the development version with
-`Pkg.add(url = "https://github.com/FluxML/Metalhead.jl.git", rev = "master")`.
-Reactant comes with its own CUDA libraries, so the environment doesn't need CUDA.jl.
-Recent versions of the two packages can require incompatible dependencies.
-
-## Which models compile
-
-The [test suite](@ref validation) compiles one small model of each family, on the CPU and on a
-GPU. We also compiled most of the other test models on the CPU, with Reactant 0.2.324:
-
-| Models | Does the forward pass compile? |
-|:--|:--|
-| timm image models | Yes, except with `dynamic_img_size = true` ([#430](https://github.com/FluxML/Metalhead.jl/issues/430)) |
-| CLIP, SigLIP | Yes, except with `interpolate_pos_encoding = true` ([#430](https://github.com/FluxML/Metalhead.jl/issues/430)) |
-| SigLIP 2 | Yes for the fixed-size checkpoints, no for the NaFlex ones ([#432](https://github.com/FluxML/Metalhead.jl/issues/432)) |
-| Llama, Qwen2, Qwen3, Gemma 3, Granite | Yes |
-| Qwen3 MoE, Granite MoE | No ([#432](https://github.com/FluxML/Metalhead.jl/issues/432)) |
-| Qwen3.5 | No ([#432](https://github.com/FluxML/Metalhead.jl/issues/432)) |
-| BERT, XLM-RoBERTa, ModernBERT | Yes |
-| Qwen3-Embedding | Yes |
-| SAM 3 | Yes |
-| FLUX.2, Z-Image | Yes for the transformer and the autoencoder, each on its own. The pipelines are untested |
-
-A model that doesn't compile raises an error from `Reactant.@compile`. Run it without
-Reactant, on the CPU or on a GPU with [CUDA.jl](@ref quickstart).
+Reactant includes the CUDA libraries it uses on NVIDIA GPUs. Installing it alongside
+CUDA.jl can cause dependency conflicts.
 
 ## Compiling an image model
 
@@ -149,8 +125,8 @@ tokens = generate(lm, tok(prompts); max_new_tokens = 8, do_sample = false)
 [decode(tok, column) for column in eachcol(tokens)]
 ```
 
-See [Generation on Reactant](@ref) for the supported models and for compiling a custom
-decoding loop with [`KVCache`](@ref Metalhead.Transformers.KVCache).
+See [Generation on Reactant](@ref) for a custom decoding loop that uses
+[`KVCache`](@ref Metalhead.Transformers.KVCache).
 
 ### Next-token logits
 
@@ -254,14 +230,3 @@ for _ in 1:10
     l = Flux.trainstep!(loss, model, (x, y), opt_state)           # the first step compiles
 end
 ```
-
-!!! warning "Training is not tested yet"
-    Metalhead's tests compile forward passes, not gradients. We tried a training step by hand
-    with Reactant 0.2.324. It works for ConvNeXt, ViT, MLP-Mixer, DenseNet, Llama and Qwen3.
-    It fails to compile for ResNet, EfficientNet, MobileNetV3 and VGG, because of bugs in
-    Reactant ([#429](https://github.com/FluxML/Metalhead.jl/issues/429)). For another
-    model, compare the first loss and gradients with those that Flux computes without Reactant.
-
-For a model whose training step doesn't compile, you can still train a new classifier on its
-features: compute them with a compiled function, such as `embed` above, and train a `Dense`
-layer on them.
