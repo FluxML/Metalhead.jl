@@ -4,7 +4,7 @@
 
 Writes test/references/<org>--<model>.safetensors for each repo, with the logits and
 pre-logits features of the checkpoint on `reference_input`, computed in float32. The metadata records the repo and
-the commit sha, which the Julia test pins.
+the commit sha, which the Julia test pins, and the license on the model card (`card_license`).
 
 For a transformers causal LM, the input is `PROMPTS` tokenized by the repo's tokenizer and cut to
 a common length (`input_ids`, 0-based), and the outputs are the hidden states after the final
@@ -51,7 +51,7 @@ import timm
 import torch
 from huggingface_hub import HfApi, hf_hub_download
 from safetensors import safe_open
-from safetensors.torch import load_file, save_file
+from safetensors.torch import load_file, save_file as _save_file
 
 from common import reference_input, versions
 
@@ -558,6 +558,23 @@ def dump_encoder_reference(repo, sha):
     save_reference(path, tensors, meta)
     shown = tensors["logits"].flatten().tolist() if classifier else tuple(tensors["hidden_states"].shape)
     print(f"{path}: {repo}@{sha}, {path.stat().st_size / 1e3:.1f} kB, {shown}")
+
+
+def card_license(repo, sha):
+    """The license on the model card of `repo` ("org/name", or "org/name/subfolder") at `sha`: its
+    `license`, or the `license_name` of an `other` license. The same as porting/licenses.jl
+    writes to docs/licenses.toml."""
+    card = HfApi().model_info("/".join(repo.split("/")[:2]), revision=sha).card_data
+    license = card.get("license") if card else None
+    if license == "other":
+        license = card.get("license_name") or license
+    return license or "not stated"
+
+
+def save_file(tensors, path, metadata):
+    """safetensors' `save_file`, with the license of the reference's checkpoint in its metadata."""
+    _save_file(tensors, path, metadata={**metadata,
+                                        "license": card_license(metadata["repo"], metadata["revision"])})
 
 
 def save_reference(path, tensors, meta):

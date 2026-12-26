@@ -16,6 +16,9 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
 - On Reactant devices, `generate` and `encode` compile and reuse their inference calls.
   `KVCache` tracks each sequence's position across compiled steps for dense Llama, Qwen2,
   Qwen3, Granite and Gemma 3 models (#431).
+- A License column in the [model list](https://fluxml.ai/Metalhead.jl/dev/models/): the license
+  on the model card of each validated checkpoint, at its validated revision, which the metadata
+  of new references also records (#311).
 
 ### Changed
 

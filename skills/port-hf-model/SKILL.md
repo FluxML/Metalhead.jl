@@ -72,6 +72,8 @@ Metalhead before it checks anything. Run Julia in one persistent session instead
    error. To tell that noise from a port error, compare a Julia model with `eltype = Float64`
    against torch in float64 (`timm.create_model('local-dir:' + snapshot, pretrained=True).double()`).
    If both show the same error against the reference, the port is exact.
+   Then run `julia --project=.. licenses.jl` and commit `docs/licenses.toml`: the docs build
+   fails for a reference without its license there.
 7. **Tests.** Add `test/models/<family>.jl`, modelled on `test/models/resnet.jl`:
    fixtures, parameter counts, a gradient test with `check_gradient`, and the references,
    which download weights and so run only under `TEST_NETWORK &&`. Make the
