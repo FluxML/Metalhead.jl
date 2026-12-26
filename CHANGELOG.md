@@ -13,6 +13,9 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
   offset so images are encoded once.
 - Gemma 3 generation uses `KVCache`, with full history for global attention layers and
   bounded buffers for sliding-window layers.
+- A License column in the [model list](https://fluxml.ai/Metalhead.jl/dev/models/): the license
+  on the model card of each validated checkpoint, at its validated revision, which the metadata
+  of new references also records (#311).
 
 ### Changed
 
