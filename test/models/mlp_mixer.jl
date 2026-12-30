@@ -39,6 +39,7 @@ end
 
     m = create_model("mixer_s16_224"; img_size = 32, num_blocks = 1, num_classes = 0)
     @test size(m(rand(Float32, 32, 32, 3, 2))) == (512, 2)
+    @test_throws "width 32 and height 32" m(rand(Float32, 48, 48, 3, 2))
 
     # global_pool = "" applies the head to every token
     m = create_model(fixture("gmixer"); pretrained = true)

@@ -227,7 +227,7 @@ function mlp_mixer(; num_classes = 1000, img_size = 224, in_chans = 3, patch_siz
                   drop_path = drop_path_rate)
               for _ in 1:num_blocks]
     stem = PatchEmbed(init_layer(Conv, (pw, ph), in_chans => embed_dim; stride = (pw, ph),
-        init = lecun_normal))
+        init = lecun_normal); img_size = (iw, ih))
     head = identity
     if num_classes > 0
         head_bias = nlhb ?

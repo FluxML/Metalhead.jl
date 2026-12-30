@@ -287,14 +287,31 @@ end
 @concrete struct PatchEmbed
     proj
     flatten
+    img_size
+    suggest_dynamic
 end
 Flux.@layer PatchEmbed
 
-PatchEmbed(proj; flatten::Bool = true) = PatchEmbed(proj, flatten)
+PatchEmbed(proj; flatten::Bool = true, img_size = nothing, suggest_dynamic::Bool = false) =
+    PatchEmbed(proj, flatten, img_size, suggest_dynamic)
 
 function (m::PatchEmbed)(x)
+    check_img_size(m, x)
     y = permutedims(m.proj(x), (3, 1, 2, 4))
     return m.flatten ? reshape(y, size(y, 1), :, size(y, 4)) : y
+end
+
+# timm's `strict_img_size`: `img_size` is the (W, H) size of the images the model was built
+# for, or `nothing` to take any size. `suggest_dynamic` is for models with `dynamic_img_size`.
+function check_img_size(m::PatchEmbed, x)
+    m.img_size === nothing && return nothing
+    w, h = size(x, 1), size(x, 2)
+    (w, h) == m.img_size && return nothing
+    msg = "the model takes images of width $(m.img_size[1]) and height $(m.img_size[2]), " *
+          "an input of size ($(m.img_size[1]), $(m.img_size[2]), C, B), but got width $w " *
+          "and height $h"
+    m.suggest_dynamic && (msg *= "; build it with `dynamic_img_size = true` to take other sizes")
+    throw(ArgumentError(msg))
 end
 
 # The (W, H) patch grid of an image, timm's `dynamic_feat_size` without padding.
