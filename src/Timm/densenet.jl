@@ -132,7 +132,7 @@ function forward_head(m::DenseNet, x; pre_logits::Bool = false)
     x = m.head_drop(m.global_pool(x))
     return pre_logits ? x : m.classifier(x)
 end
-(m::DenseNet)(x) = forward_head(m, forward_features(m, x))
+(m::DenseNet)(x) = classify(m, x)
 
 function densenet_stage_ends(m::DenseNet)
     names = keys(m.features.layers)

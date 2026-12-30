@@ -1,7 +1,7 @@
 using Metalhead, Test
 include("../gpu_setup.jl")
 using .GPUSetup
-using Flux: BFloat16
+using Flux: BFloat16, Chain
 
 @testset "fixtures" begin
     @testset "$name" for name in fixtures_of(:Timm)
@@ -10,6 +10,25 @@ using Flux: BFloat16
         @test r.output <= GPU_RTOL
         @test r.features <= GPU_RTOL
     end
+end
+
+@testset "block outputs" begin
+    increment(x) = x .+ 1
+    blocks = Chain([increment, increment, x -> x[1:2], x -> Float32.(x), increment])
+    input = Float16[1, 2, 3]
+    x = GPU(input)
+    y = Metalhead.run_blocks(blocks, x)
+    @test Array(x) == input
+    @test Array(Metalhead.run_blocks(blocks, -x)) == blocks(-input)
+    @test eltype(y) == Float32
+    @test Array(y) == blocks(input)
+
+    model = GPU(fixture_model(fixture("resnet_basic"); eltype = Float32))
+    img = only(first(gpu_inputs("resnet_basic")))
+    logits = model(img)
+    ref = Array(logits)
+    @test model(-img) ≈ forward_head(model, forward_features(model, -img))
+    @test Array(logits) == ref
 end
 
 @testset "gradient" begin

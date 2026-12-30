@@ -64,7 +64,9 @@ The skill is also the reference for porting by hand. In short:
 5. **Record parameter counts** with `uv run param_counts.py <family> <architectures...>`.
 6. **Make references** for one or two real checkpoints with
    `uv run dump_reference.py timm/<repo>`, check them with `check_reference.jl`, and add
-   `repo => sha` (printed as `repo@sha`) to the architecture's `references`.
+   `repo => sha` (printed as `repo@sha`) to the architecture's `references`. Then run
+   `julia --project=.. licenses.jl` in `porting/` and commit `docs/licenses.toml`, which the
+   docs build needs for the License column of the model list.
 7. **Add tests** in `test/models/<family>.jl`, following the existing ones, and run
    `julia --project -e 'using Pkg; Pkg.test(test_args = ["models"])'`. On a machine with
    an NVIDIA GPU, `METALHEAD_TEST_GPU=true` and `test_args = ["gpu"]` run the fixtures on

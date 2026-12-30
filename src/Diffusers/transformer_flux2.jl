@@ -235,6 +235,14 @@ guidance-distilled checkpoints (`guidance_embeds = true`). Returns an array of s
 """
 function (m::Flux2Transformer2DModel)(hidden_states, encoder_hidden_states, timestep,
         img_ids, txt_ids, guidance = nothing)
+    return with_block_cache(hidden_states) do cache
+        return flux2_forward(cache, m, hidden_states, encoder_hidden_states, timestep,
+            img_ids, txt_ids, guidance)
+    end
+end
+
+function flux2_forward(cache, m, hidden_states, encoder_hidden_states, timestep,
+        img_ids, txt_ids, guidance = nothing)
     num_txt_tokens = size(encoder_hidden_states, 2)
     like_x(t) = ChainRulesCore.ignore_derivatives(() -> to_device_of(hidden_states, t)) .* 1000
     temb = m.time_guidance_embed(like_x(timestep),
@@ -250,11 +258,12 @@ function (m::Flux2Transformer2DModel)(hidden_states, encoder_hidden_states, time
         return hcat(txt_cos, img_cos), hcat(txt_sin, img_sin)
     end
     for block in m.transformer_blocks
-        context, x = block(x, context, mod_img, mod_txt, rotary)
+        context, x = run_block(cache, (context, x), block, x, context, mod_img, mod_txt,
+            rotary)
     end
     x = cat(context, x; dims = 2)
     for block in m.single_transformer_blocks
-        x = block(x, mod_single, rotary)
+        x = run_block(cache, x, block, x, mod_single, rotary)
     end
     x = m.norm_out(x[:, (num_txt_tokens + 1):end, :], temb)
     return m.proj_out(x)

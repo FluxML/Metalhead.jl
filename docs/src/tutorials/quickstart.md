@@ -271,3 +271,6 @@ device = gpu_device()
 model = create_model("timm/convnext_tiny.fb_in1k") |> device
 logits = model(device(rand(Float32, 224, 224, 3, 8)))
 ```
+
+To compile a model for the GPU or the CPU with Reactant.jl, see
+[Compiling with Reactant](@ref reactant).

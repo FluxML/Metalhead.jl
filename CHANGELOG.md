@@ -13,17 +13,24 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
   offset so images are encoded once.
 - Gemma 3 generation uses `KVCache`, with full history for global attention layers and
   bounded buffers for sliding-window layers.
+- On Reactant devices, `generate` and `encode` compile and reuse their inference calls.
+  `KVCache` tracks each sequence's position across compiled steps for dense Llama, Qwen2,
+  Qwen3, Granite and Gemma 3 models (#431).
+- A License column in the [model list](https://fluxml.ai/Metalhead.jl/dev/models/): the license
+  on the model card of each validated checkpoint, at its validated revision, which the metadata
+  of new references also records (#311).
 
 ### Changed
 
+- Reuse temporary CUDA buffers across blocks during inference in vision models such as
+  ResNet and ViT, transformer encoders and decoders, Z-Image and FLUX.2. FLUX.2 also
+  reuses them across denoising steps (#418).
 - Qwen3.5 and its variants use NNlib's causal convolution and gated delta rule for linear
   attention. NNlib 0.9.62 is now the minimum version.
 - MoE routing, CLIP text pooling, SAM 3 prompt concatenation, Qwen3.5 image insertion and
   sentence-transformers token pooling let NNlib check host indices before GPU transfer.
 - Reactant traces rotary tables for Z-Image, SAM 3 and Qwen3.5 vision in bulk, avoiding
   compilation work per table entry.
-- A ViT with `pos_embed = "none"` used to accept any image size. It now needs
-  `dynamic_img_size = true` for other sizes, as in timm.
 
 ### Fixed
 
@@ -31,9 +38,7 @@ in the [GitHub releases](https://github.com/FluxML/Metalhead.jl/releases).
   unpadded inputs, and of the FLUX.2 transformer (#313).
 - Reactant can trace right-padded batches in CLIP and sentence-transformers, the BERT,
   ModernBERT and XLM-RoBERTa text encoders, and SAM 3 with box prompts (#425, #426, #427).
-- ViT without `dynamic_img_size` and the MLP-Mixer family check the size of their input, as
-  timm's `strict_img_size`, and throw an `ArgumentError` with the expected and the given size
-  instead of a `DimensionMismatch`, or a wrong result for a transposed image (#404).
+- Reactant can trace the scaled rotary embeddings of Llama 3.1 and later (#432).
 
 ## [0.10.0] - 2026-11-08
 

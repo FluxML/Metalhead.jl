@@ -76,10 +76,7 @@ function (m::DecoderModel)(input_ids::AbstractMatrix;
         attention_mask = nothing, cache = nothing)
     cache === nothing || return cached_forward(m, input_ids, attention_mask, cache)
     x, position_embeddings, kv_lengths = embed(m, input_ids, attention_mask)
-    for layer in m.layers
-        x = layer(x, position_embeddings, kv_lengths)
-    end
-    return m.norm(x)
+    return m.norm(run_blocks(m.layers, x, position_embeddings, kv_lengths))
 end
 
 function (m::DecoderModel)(input_ids::AbstractVector; attention_mask = nothing, kwargs...)

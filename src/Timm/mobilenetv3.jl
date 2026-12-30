@@ -72,7 +72,7 @@ function mobilenetv3(; block_args, num_classes = 1000, in_chans = 3, stem_size =
     return efficientnet_init_weights!(model)
 end
 
-forward_features(m::MobileNetV3, x) = m.blocks(m.bn1(m.conv_stem(x)))
+forward_features(m::MobileNetV3, x) = run_stages(m.blocks.layers, m.bn1(m.conv_stem(x)))
 
 function forward_head(m::MobileNetV3, x; pre_logits::Bool = false)
     x = m.act2(m.norm_head(m.conv_head(m.global_pool(x))))
@@ -80,7 +80,7 @@ function forward_head(m::MobileNetV3, x; pre_logits::Bool = false)
     return pre_logits ? x : m.classifier(x)
 end
 
-(m::MobileNetV3)(x) = forward_head(m, forward_features(m, x))
+(m::MobileNetV3)(x) = classify(m, x)
 
 feature_info(m::MobileNetV3) = efficientnet_feature_info(m)
 function forward_intermediates(m::MobileNetV3, x; kwargs...)

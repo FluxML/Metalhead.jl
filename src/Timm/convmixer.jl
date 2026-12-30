@@ -18,14 +18,14 @@ Flux.@layer ConvMixerResidual
 end
 Flux.@layer ConvMixer
 
-forward_features(m::ConvMixer, x) = m.blocks(m.stem(x))
+forward_features(m::ConvMixer, x) = run_blocks(m.blocks, m.stem(x))
 
 function forward_head(m::ConvMixer, x; pre_logits::Bool = false)
     x = m.head_drop(m.pooling(x))
     return pre_logits ? x : m.head(x)
 end
 
-(m::ConvMixer)(x) = forward_head(m, forward_features(m, x))
+(m::ConvMixer)(x) = classify(m, x)
 
 const CONVMIXER_ACTIVATIONS = Dict("gelu" => gelu_erf, "relu" => relu)
 

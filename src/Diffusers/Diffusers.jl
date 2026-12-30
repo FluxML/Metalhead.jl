@@ -21,6 +21,7 @@ using Random: Random, AbstractRNG
 using ConcreteStructs: @concrete
 using ChainRulesCore: ChainRulesCore
 using JSON: JSON
+using ..Metalhead: with_block_cache, run_block, run_blocks
 using ..Metalhead: ArchSpec, AbstractConfigFormat, ModelSource, register!, declared_args,
                    init_layer, init_array,
                    identify, lookup, source_config, source_file, subsource, ProcessorFiles,

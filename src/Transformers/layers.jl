@@ -68,13 +68,11 @@ function inv_freq(p, head_dim, x)
     p.rope_type == "llama3" || return freqs
     old_context_len = p.original_max_position_embeddings
     factor, low, high = p.factor, p.low_freq_factor, p.high_freq_factor
-    return map!(freqs, freqs) do f
-        wavelen = 2π / f
-        wavelen < old_context_len / high && return f
-        wavelen > old_context_len / low && return f / factor
-        smooth = (old_context_len / wavelen - low) / (high - low)
-        return (1 - smooth) * f / factor + smooth * f
-    end
+    wavelen = 2π ./ freqs
+    smooth = (old_context_len ./ wavelen .- low) ./ (high - low)
+    return @. ifelse(wavelen < old_context_len / high, freqs,
+        ifelse(wavelen > old_context_len / low, freqs / factor,
+            (1 - smooth) * freqs / factor + smooth * freqs))
 end
 
 # The tables of `NNlib.apply_rotary_embedding` for the positions 0:n-1, transformers'
@@ -163,14 +161,13 @@ ChainRulesCore.@non_differentiable kv_lengths_of(::Any...)
 
 # The cache of one layer for a call of a model with a `KVCache` (kvcache.jl): its buffers
 # of keys and values, the number of tokens `start` cached before the call and `stop` valid
-# after it in each sequence (on the host), and the rotary `offset` of the new tokens, an
-# integer if all the sequences have the same `start`, else an array on the device of the
-# model.
-struct LayerCache{A, O}
+# after it in each sequence, and the rotary `offset` of the new tokens, an
+# integer when all starts are known to be the same, else an array on the device.
+struct LayerCache{A, O, L}
     keys::A
     values::A
-    start::Vector{Int}
-    stop::Vector{Int}
+    start::L
+    stop::L
     offset::O
 end
 
@@ -213,6 +210,10 @@ end
 function attend(q, k, v, kv_lengths, cache::LayerCache; kwargs...)
     store!(cache, k, v)
     isprefill(cache) && return attend(q, k, v, kv_lengths, nothing; kwargs...)
+    if size(q, 3) == 1 && Flux.get_device_type(q) <: Flux.ReactantDevice
+        return NNlib.scaled_dot_product_attention(q, cache.keys, cache.values;
+            kv_lengths = cache.stop, kwargs...)
+    end
     return NNlib.scaled_dot_product_attention(q, cache.keys, cache.values;
         is_causal = true, q_offset = cache.start, kv_lengths = cache.stop, kwargs...)
 end

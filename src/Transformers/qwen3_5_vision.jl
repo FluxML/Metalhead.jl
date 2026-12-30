@@ -194,9 +194,7 @@ function (m::Qwen3_5VisionModel)(pixel_values::AbstractMatrix,
     x = m.patch_embed(pixel_values)
     x = x .+ interpolated_pos_embed(m.pos_embed, grids, rows, cols, x)
     position_embeddings = axial_rotary_tables(m.rotary_pos_emb, rows, cols, x)
-    for block in m.blocks
-        x = block(x, position_embeddings, seqlens)
-    end
+    x = run_blocks(m.blocks, x, position_embeddings, seqlens)
     return (; last_hidden_state = x, pooler_output = m.merger(x))
 end
 

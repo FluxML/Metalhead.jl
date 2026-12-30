@@ -1,5 +1,20 @@
 # Ported from timm.models._features (timm 1.0.30, Apache-2.0, Ross Wightman).
 
+# Release the stem, head and other temporaries outside the repeated blocks together.
+function classify(m, x)
+    predict(x) = forward_head(m, forward_features(m, x))
+    return with_block_cache(x) do cache
+        run_block(cache, nothing, predict, x)
+    end
+end
+
+function run_stages(stages, x)
+    for stage in stages
+        x = run_blocks(stage, x)
+    end
+    return x
+end
+
 # The sorted positions in 1:n selected by `indices` of forward_intermediates, and the last.
 function feature_take_indices(n::Integer, indices)
     take = indices === nothing ? collect(1:n) :

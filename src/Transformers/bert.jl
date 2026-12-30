@@ -55,10 +55,7 @@ encoder_model(m::TextEncoder) = m
 # The embedding checks the indices since traced integers do not subtype Integer.
 function hidden_states(m::TextEncoder, input_ids::AbstractMatrix; kwargs...)
     x, args = embed(m, input_ids; kwargs...)
-    for layer in encoder_layers(m)
-        x = layer(x, args...)
-    end
-    return final_norm(m, x)
+    return final_norm(m, run_blocks(encoder_layers(m), x, args...))
 end
 
 final_norm(m::TextEncoder, x) = x

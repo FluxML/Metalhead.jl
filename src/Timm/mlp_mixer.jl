@@ -160,7 +160,7 @@ end
 end
 Flux.@layer MlpMixer
 
-forward_features(m::MlpMixer, x) = m.norm(m.blocks(m.stem(x)))
+forward_features(m::MlpMixer, x) = m.norm(run_blocks(m.blocks, m.stem(x)))
 
 function forward_head(m::MlpMixer, x; pre_logits::Bool = false)
     m.global_pool == "avg" && (x = dropdims(mean(x; dims = 2); dims = 2))
@@ -168,7 +168,7 @@ function forward_head(m::MlpMixer, x; pre_logits::Bool = false)
     return pre_logits ? x : m.head(x)
 end
 
-(m::MlpMixer)(x) = forward_head(m, forward_features(m, x))
+(m::MlpMixer)(x) = classify(m, x)
 
 # The blocks; `norm` applies the final norm to all, and "NCHW" reshapes the tokens to the
 # patch grid (timm's `stem.dynamic_feat_size`).

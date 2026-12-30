@@ -72,6 +72,8 @@ Metalhead before it checks anything. Run Julia in one persistent session instead
    error. To tell that noise from a port error, compare a Julia model with `eltype = Float64`
    against torch in float64 (`timm.create_model('local-dir:' + snapshot, pretrained=True).double()`).
    If both show the same error against the reference, the port is exact.
+   Then run `julia --project=.. licenses.jl` and commit `docs/licenses.toml`: the docs build
+   fails for a reference without its license there.
 7. **Tests.** Add `test/models/<family>.jl`, modelled on `test/models/resnet.jl`:
    fixtures, parameter counts, a gradient test with `check_gradient`, and the references,
    which download weights and so run only under `TEST_NETWORK &&`. Make the
@@ -93,11 +95,10 @@ Metalhead before it checks anything. Run Julia in one persistent session instead
    then use the artifact. Commit `test/Artifacts.toml`. Uploading needs write access to the
    dataset (`hf auth login`). Without it, commit the fixtures and references themselves:
    after the merge, a workflow publishes them and opens a "Publish test data" pull request.
-10. **Document.** Name a new family in the table of the README's "Models" section, and record
-   the port under `[Unreleased]` in `CHANGELOG.md`. Give the user-facing names it adds (model
-   and processor types) a docstring, an entry in `docs/src/api/` and a place in the `public`
-   declaration at the end of their module; `test/hub/public.jl` checks the docstring. The
-   builders stay internal: list them under "Internals".
+10. **Document.** Name a new family in the table of the README's "Models" section. Give the
+   user-facing names it adds (model and processor types) a docstring, an entry in
+   `docs/src/api/` and a place in the `public` declaration at the end of their module.
+   `test/hub/public.jl` checks the docstring. List the builders under "Internals".
 
 ## Iterating quickly
 

@@ -176,9 +176,9 @@ function xception_aligned(;
         (; ends = Tuple(stage_ends), reductions = Tuple(reductions)))
 end
 
-forward_features(m::XceptionAligned, x) = m.act(m.blocks(m.stem(x)))
+forward_features(m::XceptionAligned, x) = m.act(run_blocks(m.blocks, m.stem(x)))
 forward_head(m::XceptionAligned, x; pre_logits::Bool = false) = m.head(x; pre_logits)
-(m::XceptionAligned)(x) = forward_head(m, forward_features(m, x))
+(m::XceptionAligned)(x) = classify(m, x)
 
 # A strided block's tap precedes conv3; its shortcut still takes the original block input.
 function xception_block_intermediate(m::XceptionModule, x; intermediate_only = false)

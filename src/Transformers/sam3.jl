@@ -203,9 +203,7 @@ function (m::Sam3ViTModel)(pixel_values)
     x = m.embeddings(pixel_values)
     d, _, b = size(x)
     x = m.layer_norm(reshape(x, d, w, h, b))
-    for layer in m.layers
-        x = layer(x)
-    end
+    x = run_blocks(m.layers, x)
     return (; last_hidden_state = reshape(x, d, w * h, b))
 end
 
@@ -463,9 +461,7 @@ function (m::Sam3GeometryEncoder)(boxes, box_mask, box_labels, img_feats, img_po
     prompt, prompt_mask = concat_padded_sequences(prompt, box_mask, cls, trues(1, b))
     prompt = m.prompt_layer_norm(m.final_proj(prompt))
     attention_mask = key_padding_mask(prompt, prompt_mask)
-    for layer in m.layers
-        prompt = layer(prompt, vision_flat, pos_flat, attention_mask)
-    end
+    prompt = run_blocks(m.layers, prompt, vision_flat, pos_flat, attention_mask)
     return (; last_hidden_state = m.output_layer_norm(prompt), attention_mask = prompt_mask)
 end
 
@@ -512,9 +508,7 @@ function (m::Sam3DetrEncoder)(vision_features, text_features, vision_pos_embeds,
     pos = reduce(hcat, [flatten_map(p) for p in vision_pos_embeds])
     spatial_shapes = [(size(f, 2), size(f, 1)) for f in vision_features]
     mask = key_padding_mask(x, text_mask)
-    for layer in m.layers
-        x = layer(x, text_features, pos, mask)
-    end
+    x = run_blocks(m.layers, x, text_features, pos, mask)
     return (; last_hidden_state = x, pos_embeds_flattened = pos, text_features,
         spatial_shapes)
 end

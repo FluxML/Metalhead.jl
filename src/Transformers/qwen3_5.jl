@@ -285,10 +285,7 @@ function qwen3_5_decode(m::Qwen3_5TextModel, inputs_embeds, position_ids;
         attention_mask = nothing)
     x, position_embeddings, kv_lengths = decoder_inputs(m, inputs_embeds, position_ids,
         attention_mask)
-    for layer in m.layers
-        x = layer(x, position_embeddings, kv_lengths)
-    end
-    return m.norm(x)
+    return m.norm(run_blocks(m.layers, x, position_embeddings, kv_lengths))
 end
 
 # The inputs of the decoder layers: the hidden states, the rotary tables and the lengths of
@@ -301,6 +298,8 @@ end
 
 function build_kv_cache(m::Qwen3_5TextModel, batch_size, max_len)
     weight = m.embed_tokens.weight
+    Flux.get_device_type(weight) <: Flux.ReactantDevice &&
+        throw(ArgumentError("Qwen3.5's recurrent cache is not supported on Reactant"))
     attentions = (layer.self_attn for layer in m.layers if layer.self_attn !== nothing)
     keys, values = kv_buffers(weight, attentions, batch_size, max_len)
     T = eltype(weight)

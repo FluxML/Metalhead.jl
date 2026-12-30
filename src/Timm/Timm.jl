@@ -13,6 +13,7 @@ using ConcreteStructs: @concrete
 using MLUtils: chunk
 using Statistics: mean
 using ChainRulesCore: ChainRulesCore
+using ..Metalhead: with_block_cache, run_block, run_blocks
 using ..Metalhead: ArchSpec, AbstractConfigFormat, JSON, register!, model_source, nt,
                    init_layer, init_array, init_parameter!, weight_init_context,
                    source_file, image_array, image_batch, convert_to_rgb,

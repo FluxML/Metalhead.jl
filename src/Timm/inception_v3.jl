@@ -237,7 +237,7 @@ function forward_head(m::InceptionV3, x; pre_logits::Bool = false)
     return pre_logits ? x : m.fc(x)
 end
 
-(m::InceptionV3)(x) = forward_head(m, forward_features(m, x))
+(m::InceptionV3)(x) = classify(m, x)
 
 function inception_v3_stages(m::InceptionV3)
     return (Chain(m.Conv2d_1a_3x3, m.Conv2d_2a_3x3, m.Conv2d_2b_3x3),
